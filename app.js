@@ -1,7 +1,14 @@
 import { firebaseConfig } from "./config.js";
 
 const FB = "https://www.gstatic.com/firebasejs/12.6.0/";
-const MAX_DAYS = 92;
+const MAX_DAYS = 92;       // longest range an event can cover
+const MAX_AHEAD_DAYS = 365; // how far ahead an event can start/end
+
+// Distinct colors for participants (all readable on a white background).
+const PALETTE = [
+  "#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#0fa3b1",
+  "#f032e6", "#9a6324", "#469990", "#000075", "#808000", "#ff6f91",
+];
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $("#app");
@@ -12,26 +19,46 @@ const toISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDat
 const fromISO = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const daysBetween = (a, b) => Math.round((fromISO(b) - fromISO(a)) / 86400000);
+const todayISO = () => toISO(new Date());
 const SHORT = { weekday: "short", month: "short", day: "numeric" };
 const LONG = { weekday: "short", month: "short", day: "numeric", year: "numeric" };
 const fmt = (s, o = SHORT) => fromISO(s).toLocaleDateString(undefined, o);
+const monthLabel = (d) => d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const randId = (n = 10) => {
   const a = "abcdefghijkmnpqrstuvwxyz23456789"; // 32 chars, unbiased with % 32
   return [...crypto.getRandomValues(new Uint8Array(n))].map((x) => a[x % 32]).join("");
 };
-const isISO = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 const showErr = (el, msg) => { el.textContent = msg; el.hidden = false; };
-const names = (arr) => arr.length ? arr.map(esc).join(", ") : "—";
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+// A person's color is baked into their id ("c3-xxxx") when they join, so it never changes.
+const hash = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+const colorIdx = (pid) => { const m = /^c(\d+)-/.exec(pid); return (m ? +m[1] : hash(pid)) % PALETTE.length; };
+const colorOf = (pid) => PALETTE[colorIdx(pid)];
+const dot = (pid) => `<i class="pdot" style="background:${colorOf(pid)}"></i>`;
+const nameChips = (people) => people.length
+  ? people.map((p) => `<span class="mini">${dot(p.pid)}${esc(p.name)}</span>`).join("")
+  : `<span class="muted">—</span>`;
+
+// Month grid: weekday header + leading blanks + one cell per day from cellFn(iso, dayNumber).
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function monthGrid(year, month, cellFn) {
+  let html = WEEKDAYS.map((d) => `<div class="wd">${d}</div>`).join("");
+  for (let i = 0; i < new Date(year, month, 1).getDay(); i++) html += `<div class="day empty"></div>`;
+  const dim = new Date(year, month + 1, 0).getDate();
+  for (let d = 1; d <= dim; d++) html += cellFn(toISO(new Date(year, month, d)), d);
+  return `<div class="grid">${html}</div>`;
+}
 
 // ---------- boot ----------
 const configured = firebaseConfig?.apiKey && !firebaseConfig.apiKey.startsWith("PASTE") && firebaseConfig.projectId;
 let db, fs;
-
 const eventId = new URLSearchParams(location.search).get("e");
 
 if (!configured) {
-  renderSetup();
+  app.innerHTML = `<section class="card"><h2>Almost there</h2>
+    <p class="muted">Firebase isn't configured yet. Paste your Firebase web config into <code>config.js</code>. See the README for steps.</p></section>`;
 } else {
   try {
     const { initializeApp } = await import(FB + "firebase-app.js");
@@ -44,48 +71,87 @@ if (!configured) {
   }
 }
 
-function renderSetup() {
-  app.innerHTML = `<section class="card"><h2>Almost there</h2>
-    <p class="muted">Firebase isn't configured yet. Paste your Firebase web config into <code>config.js</code>. See the README for steps.</p></section>`;
-}
-
 // ---------- create ----------
 function renderCreate() {
-  const today = new Date();
+  const now = new Date();
+  const today = todayISO();
+  const maxISO = toISO(addDays(now, MAX_AHEAD_DAYS));
+  const minMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const maxMonth = new Date(fromISO(maxISO).getFullYear(), fromISO(maxISO).getMonth(), 1);
+  const st = { view: minMonth, start: null, end: null };
+
   app.innerHTML = `
   <section class="card">
     <h2>Plan a hangout</h2>
-    <p class="muted">Create an event, share the invite link, and everyone taps the days they're free. The best day shows up automatically.</p>
+    <p class="muted">Pick the days that could work, share the invite link, and everyone taps the days they're free.</p>
     <form id="create" novalidate>
       <label>What's the plan?
-        <input name="title" maxlength="80" required placeholder="e.g. Barkada dinner" autocomplete="off"></label>
+        <input name="title" maxlength="80" required placeholder="e.g. Barkada dinner" autocomplete="off" enterkeyhint="next"></label>
       <label>Notes <span class="muted">(optional)</span>
         <textarea name="note" maxlength="300" rows="2" placeholder="Place, budget, anything else"></textarea></label>
-      <div class="row">
-        <label>Earliest date<input type="date" name="start" required value="${toISO(today)}"></label>
-        <label>Latest date<input type="date" name="end" required value="${toISO(addDays(today, 30))}"></label>
+      <div class="field">
+        <span class="flabel">Which days could work?</span>
+        <p class="muted small" id="rangeHint" aria-live="polite"></p>
+        <div class="picker" id="picker"></div>
       </div>
       <p class="error" id="err" hidden></p>
-      <button class="btn primary" type="submit">Create event &amp; get link</button>
+      <button class="btn primary block" type="submit">Create event &amp; get link</button>
     </form>
   </section>`;
+
+  const err = $("#err");
+  const draw = () => {
+    const y = st.view.getFullYear(), m = st.view.getMonth();
+    const lo = st.start, hi = st.end || st.start;
+    $("#picker").innerHTML = `
+      <div class="pnav">
+        <button type="button" class="navbtn" data-nav="-1" ${st.view > minMonth ? "" : "disabled"} aria-label="Previous month">‹</button>
+        <strong>${monthLabel(st.view)}</strong>
+        <button type="button" class="navbtn" data-nav="1" ${st.view < maxMonth ? "" : "disabled"} aria-label="Next month">›</button>
+      </div>
+      ${monthGrid(y, m, (iso, d) => {
+        const off = iso < today || iso > maxISO;
+        const inR = lo && iso >= lo && iso <= hi;
+        const cls = ["pday", off && "past", inR && "inr", (iso === lo || iso === hi) && "ends", iso === today && "today"].filter(Boolean).join(" ");
+        return `<button type="button" class="${cls}" data-d="${iso}" ${off ? "disabled" : ""} aria-pressed="${!!inR}" aria-label="${fmt(iso, LONG)}">${d}</button>`;
+      })}`;
+    $("#rangeHint").textContent = !lo
+      ? "Tap the first day that could work, then the last day. Past days can't be picked."
+      : !st.end
+        ? `Starts ${fmt(lo)}. Now tap the last day, or leave it as a one-day event.`
+        : `${fmt(lo)} – ${fmt(hi)} · ${plural(daysBetween(lo, hi) + 1, "day")}. Tap any day to start over.`;
+  };
+
+  $("#picker").addEventListener("click", (e) => {
+    const nav = e.target.closest("[data-nav]");
+    if (nav) {
+      st.view = new Date(st.view.getFullYear(), st.view.getMonth() + Number(nav.dataset.nav), 1);
+      return draw();
+    }
+    const b = e.target.closest("button.pday");
+    if (!b || b.disabled) return;
+    const d = b.dataset.d;
+    err.hidden = true;
+    if (!st.start || st.end) { st.start = d; st.end = null; }
+    else if (d < st.start) { st.start = d; }
+    else if (daysBetween(st.start, d) >= MAX_DAYS) { showErr(err, `Keep the range to ${MAX_DAYS} days or less.`); return; }
+    else { st.end = d; }
+    draw();
+  });
+  draw();
 
   $("#create").onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
     const title = f.get("title").trim();
     const note = f.get("note").trim();
-    const start = f.get("start");
-    const end = f.get("end");
-    const err = $("#err");
     err.hidden = true;
-    if (!title) return showErr(err, "Give your event a name.");
-    if (!isISO(start) || !isISO(end)) return showErr(err, "Pick both dates.");
-    const span = daysBetween(start, end);
-    if (span < 0) return showErr(err, "The latest date must be on or after the earliest date.");
-    if (span >= MAX_DAYS) return showErr(err, `Keep the range to ${MAX_DAYS} days or less.`);
+    if (!title) { showErr(err, "Give your event a name."); return $("input[name=title]").focus(); }
+    if (!st.start) return showErr(err, "Tap the days that could work on the calendar.");
+    const start = st.start, end = st.end || st.start;
+    if (start < todayISO()) return showErr(err, "The dates can't be in the past.");
 
-    const btn = e.target.querySelector("button");
+    const btn = e.target.querySelector("button[type=submit]");
     btn.disabled = true;
     btn.textContent = "Creating…";
     try {
@@ -117,6 +183,7 @@ async function renderEvent(id) {
   const inRange = new Set(dates);
   const link = `${location.origin}${location.pathname}?e=${id}`;
   const meKey = `akb:me:${id}`;
+  const isPast = (iso) => iso < todayISO();
 
   const state = {
     people: new Map(),          // pid -> { name, dates[] }
@@ -126,13 +193,13 @@ async function renderEvent(id) {
     mineLoaded: false,
     selected: null,
     firstSnap: true,
-    mode: "day",                // "day" = tap/drag single days, "range" = tap first + last day
+    mode: "day",                // "day" = tap single days, "range" = tap first + last day
     anchor: null,               // first day of a range in range mode
-    drag: null,                 // { action: "add" | "remove" } while mouse-dragging
+    drag: null,                 // { action } while mouse-dragging
   };
   const rangeDates = (a, b) => {
     const [i, j] = [dates.indexOf(a), dates.indexOf(b)].sort((x, y) => x - y);
-    return dates.slice(i, j + 1);
+    return dates.slice(i, j + 1).filter((d) => !isPast(d));
   };
 
   document.title = `${ev.title} · Arat! Kailan Ba?`;
@@ -144,21 +211,21 @@ async function renderEvent(id) {
       <div class="share">
         <input id="link" readonly value="${esc(link)}" aria-label="Invite link">
         <button class="btn primary" id="copy">Copy invite link</button>
-        ${navigator.share ? `<button class="btn" id="shareBtn" aria-label="Share">Share</button>` : ""}
+        ${navigator.share ? `<button class="btn" id="shareBtn">Share…</button>` : ""}
       </div>
     </section>
     <section class="card" id="me"></section>
     <section class="card">
       <div class="cal-head">
         <h3>Availability</h3>
-        <div class="legend"><span><i style="background:#fff"></i>nobody</span><span><i style="background:var(--accent)"></i>everyone</span><span>✓ you</span><span>★ best</span></div>
+        <span class="muted small">★ best · ✓ you</span>
       </div>
+      <div id="people" class="chips"></div>
       <p class="muted small" id="hint"></p>
       <div id="cal"></div>
-      <div id="detail"></div>
+      <div id="detail" class="detail-wrap"></div>
     </section>
-    <section class="card"><h3>Best days</h3><div id="best"></div></section>
-    <section class="card"><h3>Who's in (<span id="count">0</span>)</h3><div id="people" class="chips"></div></section>`;
+    <section class="card"><h3>Best days</h3><div id="best"></div></section>`;
 
   $("#copy").onclick = async () => {
     try { await navigator.clipboard.writeText(link); } catch { $("#link").select(); document.execCommand("copy"); }
@@ -174,19 +241,18 @@ async function renderEvent(id) {
     for (const [pid, p] of state.people) {
       list.push(pid === state.meId ? { pid, name: p.name, dates: [...state.mine] } : { pid, ...p });
     }
-    if (state.meId && !state.people.has(state.meId)) list.push({ pid: state.meId, name: state.meName, dates: [...state.mine] });
-    return list;
+    if (state.meId && state.mineLoaded && !state.people.has(state.meId)) list.push({ pid: state.meId, name: state.meName, dates: [...state.mine] });
+    return list.sort((a, b) => a.name.localeCompare(b.name));
   };
-
   const tally = () => {
     const m = new Map(dates.map((d) => [d, []]));
-    for (const p of allPeople()) for (const d of p.dates) if (m.has(d)) m.get(d).push(p.name);
+    for (const p of allPeople()) for (const d of p.dates) if (m.has(d)) m.get(d).push(p);
     return m;
   };
 
   let saveTimer;
   let saveState = "";
-  const statusText = () => `${state.mine.size} day${state.mine.size === 1 ? "" : "s"} picked${saveState ? ` · ${saveState}` : ""}`;
+  const statusText = () => `${plural(state.mine.size, "day")} picked${saveState ? ` · ${saveState}` : ""}`;
   const setStatus = (t) => { saveState = t; const s = $("#status"); if (s) s.textContent = statusText(); };
   const save = () => {
     clearTimeout(saveTimer);
@@ -214,7 +280,7 @@ async function renderEvent(id) {
       el.innerHTML = `
         <h3>Add your availability</h3>
         <form class="join" id="join">
-          <input name="name" maxlength="40" placeholder="Your name" required autocomplete="given-name" aria-label="Your name">
+          <input name="name" maxlength="40" placeholder="Your name" required autocomplete="given-name" enterkeyhint="go" aria-label="Your name">
           <button class="btn primary" type="submit">Start picking</button>
         </form>
         <p class="error small" id="joinErr" hidden></p>
@@ -229,20 +295,25 @@ async function renderEvent(id) {
           state.meName = existing[1].name;
           state.mine = new Set(existing[1].dates);
         } else {
-          state.meId = randId(12);
+          // Give the newcomer the first color nobody in this event has yet.
+          const used = new Set([...state.people.keys()].map(colorIdx));
+          let idx = PALETTE.findIndex((_, i) => !used.has(i));
+          if (idx < 0) idx = state.people.size % PALETTE.length;
+          state.meId = `c${idx}-${randId(10)}`;
           state.meName = name;
           state.mine = new Set();
         }
         state.mineLoaded = true;
         localStorage.setItem(meKey, state.meId);
+        document.activeElement?.blur(); // close the phone keyboard
         if (!existing) save();
         renderAll();
       };
     } else {
       el.innerHTML = `
         <div class="cal-head">
-          <h3>Hi, ${esc(state.meName)}! 👋</h3>
-          <span class="status" id="status">${statusText()}</span>
+          <h3><i class="pdot big" style="background:${colorOf(state.meId)}"></i>Hi, ${esc(state.meName)}! 👋</h3>
+          <span class="status" id="status" aria-live="polite">${statusText()}</span>
         </div>
         <div class="tools">
           <div class="seg" role="group" aria-label="Picking mode">
@@ -267,7 +338,7 @@ async function renderEvent(id) {
       };
       $("#notMe").onclick = () => {
         localStorage.removeItem(meKey);
-        state.meId = null; state.meName = ""; state.mine = new Set(); state.mineLoaded = false;
+        state.meId = null; state.meName = ""; state.mine = new Set(); state.mineLoaded = false; state.anchor = null; state.mode = "day";
         renderAll();
       };
     }
@@ -275,70 +346,74 @@ async function renderEvent(id) {
 
   const renderCal = (t) => {
     const total = allPeople().length;
-    const max = Math.max(0, ...[...t.values()].map((a) => a.length));
+    const max = Math.max(0, ...dates.filter((d) => !isPast(d)).map((d) => t.get(d).length));
     const first = fromISO(ev.start), last = fromISO(ev.end);
     let html = "";
     for (let m = new Date(first.getFullYear(), first.getMonth(), 1); m <= last; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
-      const label = m.toLocaleDateString(undefined, { month: "long", year: "numeric" });
-      html += `<div class="month"><h4>${label}</h4><div class="grid">`;
-      html += ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => `<div class="wd">${d}</div>`).join("");
-      for (let i = 0; i < m.getDay(); i++) html += `<div class="day empty"></div>`;
-      const dim = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
-      for (let d = 1; d <= dim; d++) {
-        const iso = toISO(new Date(m.getFullYear(), m.getMonth(), d));
-        if (!inRange.has(iso)) { html += `<div class="day off" aria-hidden="true">${d}</div>`; continue; }
-        const c = t.get(iso).length;
+      html += `<div class="month"><h4>${monthLabel(m)}</h4>`;
+      html += monthGrid(m.getFullYear(), m.getMonth(), (iso, d) => {
+        if (!inRange.has(iso)) return `<div class="day off" aria-hidden="true">${d}</div>`;
+        const free = t.get(iso);
+        const c = free.length;
+        const past = isPast(iso);
         const heat = total ? c / total : 0;
-        const cls = ["day", state.mine.has(iso) && "mine", c && c === max && "top", heat > 0.55 && "hot", state.selected === iso && "sel", state.anchor === iso && "anchor"].filter(Boolean).join(" ");
-        html += `<button class="${cls}" style="--heat:${heat.toFixed(3)}" data-d="${iso}"
-          aria-pressed="${state.mine.has(iso)}" aria-label="${fmt(iso, LONG)}, ${c} of ${total} free">
-          ${d}${c ? `<span class="n">${c}/${total}</span>` : ""}</button>`;
-      }
-      html += `</div></div>`;
+        const cls = ["day", past && "past", state.mine.has(iso) && "mine", !past && c && c === max && "top",
+          state.selected === iso && "sel", state.anchor === iso && "anchor"].filter(Boolean).join(" ");
+        const dots = free.slice(0, 8).map((p) => `<i style="background:${colorOf(p.pid)}"></i>`).join("")
+          + (c > 8 ? `<em>+${c - 8}</em>` : "");
+        return `<button class="${cls}" style="background:rgba(226,87,43,${(heat * 0.32).toFixed(3)})" data-d="${iso}"
+          aria-pressed="${state.mine.has(iso)}" ${past ? 'aria-disabled="true"' : ""}
+          aria-label="${fmt(iso, LONG)}, ${c} of ${total} free${past ? ", past" : ""}">
+          <span class="num">${d}</span><span class="dots">${dots}</span></button>`;
+      });
+      html += `</div>`;
     }
-    $("#cal").innerHTML = html;
+    const cal = $("#cal");
+    cal.innerHTML = html;
+    cal.style.setProperty("--me", state.meId ? colorOf(state.meId) : "var(--ink)");
     $("#hint").textContent = !state.meId
-      ? "Add your name above to start picking. Tap any day to see who's free."
+      ? "Each dot is a person who's free. Add your name above to start picking."
       : state.mode === "range"
-        ? (state.anchor ? `Now tap the last day of the range (starting ${fmt(state.anchor)}).` : "Tap the first day of the range, then the last day. Tap a range you already picked to unmark it.")
-        : "Tap a day to mark or unmark it. On a computer you can also click and drag across days.";
+        ? (state.anchor ? `Now tap the last day of the range (starting ${fmt(state.anchor)}).` : "Tap the first day of the range, then the last. Tap a range you already picked to unmark it.")
+        : "Tap a day to mark or unmark it. On a computer you can also click and drag.";
   };
 
   const renderDetail = (t) => {
     const el = $("#detail");
     if (!state.selected) { el.innerHTML = ""; return; }
     const free = t.get(state.selected);
-    const freeSet = new Set(free);
-    const notYet = allPeople().map((p) => p.name).filter((n) => !freeSet.has(n));
-    el.innerHTML = `<div class="detail"><strong>${fmt(state.selected, LONG)}</strong>
-      <p>✅ Free (${free.length}): ${names(free)}</p>
-      <p class="muted">Not marked (${notYet.length}): ${names(notYet)}</p></div>`;
+    const freeIds = new Set(free.map((p) => p.pid));
+    const notYet = allPeople().filter((p) => !freeIds.has(p.pid));
+    el.innerHTML = `<div class="detail" role="status">
+      <button class="close" id="closeDetail" aria-label="Close">×</button>
+      <strong>${fmt(state.selected, LONG)}${isPast(state.selected) ? ' <span class="muted small">(past)</span>' : ""}</strong>
+      <div class="drow"><span>✅ Free (${free.length})</span><span class="minis">${nameChips(free)}</span></div>
+      <div class="drow muted"><span>Not marked (${notYet.length})</span><span class="minis">${nameChips(notYet)}</span></div></div>`;
+    $("#closeDetail").onclick = () => { state.selected = null; renderResults(); };
   };
 
   const renderBest = (t) => {
     const total = allPeople().length;
-    const ranked = [...t].filter(([, a]) => a.length).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).slice(0, 5);
-    $("#best").innerHTML = ranked.length
-      ? `<ul class="best">${ranked.map(([d, a]) => `<li>
-          <span class="d">${fmt(d)}</span>
-          <span class="c">${a.length === total ? "All 🎉" : `${a.length}/${total}`}</span>
-          <span class="who">${names(a)}</span></li>`).join("")}</ul>`
-      : `<p class="muted">No picks yet. Share the link to get everyone in!</p>`;
+    const upcoming = [...t].filter(([d]) => !isPast(d));
+    const ranked = upcoming.filter(([, a]) => a.length)
+      .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).slice(0, 5);
+    $("#best").innerHTML = !upcoming.length
+      ? `<p class="muted">All of this event's dates have passed.</p>`
+      : ranked.length
+        ? `<ul class="best">${ranked.map(([d, a]) => `<li>
+            <div class="bl"><span class="d">${fmt(d)}</span><span class="c">${a.length === total ? "All 🎉" : `${a.length}/${total}`}</span></div>
+            <div class="minis">${nameChips(a)}</div></li>`).join("")}</ul>`
+        : `<p class="muted">No picks yet. Share the link to get everyone in!</p>`;
   };
 
   const renderPeople = () => {
     const list = allPeople();
-    $("#count").textContent = list.length;
     $("#people").innerHTML = list.length
-      ? list.sort((a, b) => a.name.localeCompare(b.name)).map((p) =>
-          `<span class="chip ${p.pid === state.meId ? "me" : ""}">${esc(p.name)}${p.pid === state.meId ? " (you)" : ""} · ${p.dates.length}</span>`).join("")
-      : `<span class="muted">Nobody yet.</span>`;
+      ? list.map((p) => `<span class="chip ${p.pid === state.meId ? "me" : ""}" style="--c:${colorOf(p.pid)}">${dot(p.pid)}${esc(p.name)}${p.pid === state.meId ? " (you)" : ""} <span class="muted">${p.dates.length}</span></span>`).join("")
+      : `<span class="muted small">Nobody yet. Be the first!</span>`;
   };
 
-  function renderAll() {
-    renderMe();
-    renderResults();
-  }
+  function renderAll() { renderMe(); renderResults(); }
   function renderResults() {
     const t = tally();
     renderCal(t);
@@ -347,8 +422,11 @@ async function renderEvent(id) {
     renderPeople();
     const s = $("#status");
     if (s) s.textContent = statusText();
+    const c = $("#clearMine");
+    if (c) c.disabled = !state.mine.size;
   }
 
+  // ----- interactions -----
   const canEdit = () => state.meId && state.mineLoaded;
   let suppressClick = false;
 
@@ -357,8 +435,8 @@ async function renderEvent(id) {
     if (!b) return;
     const d = b.dataset.d;
     state.selected = d;
-    if (suppressClick) { suppressClick = false; renderResults(); return; } // already handled by mouse drag
-    if (canEdit()) {
+    if (suppressClick) { suppressClick = false; return renderResults(); } // already handled by mouse drag
+    if (canEdit() && !isPast(d)) {
       if (state.mode === "range") {
         if (!state.anchor) {
           state.anchor = d;
@@ -374,18 +452,19 @@ async function renderEvent(id) {
         save();
       }
     }
-    renderAll();
+    renderResults();
   });
 
-  // Mouse click-and-drag paints days in "One day" mode.
+  // Mouse click-and-drag paints days in "One day" mode (touch uses Range mode instead, so scrolling still works).
   const paint = (b) => {
     const d = b.dataset.d;
+    if (isPast(d)) return;
     state.drag.action === "add" ? state.mine.add(d) : state.mine.delete(d);
     b.classList.toggle("mine", state.drag.action === "add");
   };
   $("#cal").addEventListener("pointerdown", (e) => {
     const b = e.target.closest("button.day");
-    if (!b || e.pointerType !== "mouse" || e.button !== 0 || state.mode !== "day" || !canEdit()) return;
+    if (!b || e.pointerType !== "mouse" || e.button !== 0 || state.mode !== "day" || !canEdit() || isPast(b.dataset.d)) return;
     e.preventDefault();
     state.selected = b.dataset.d;
     state.drag = { action: state.mine.has(b.dataset.d) ? "remove" : "add" };
@@ -400,8 +479,8 @@ async function renderEvent(id) {
     if (!state.drag) return;
     state.drag = null;
     save();
-    renderAll();
-    setTimeout(() => (suppressClick = false), 0); // in case the click lands outside a day
+    renderResults();
+    setTimeout(() => (suppressClick = false), 0);
   });
 
   // ----- live updates -----
