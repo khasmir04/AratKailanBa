@@ -1,0 +1,97 @@
+<!doctype html>
+<!--
+  Source for assets/og.png (1200x630 link preview) and the app icons.
+  Render: serve the repo root, open /assets/src/og.html (or ?icon) at the matching
+  viewport size, and screenshot it. Not deployed to the site.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    background: radial-gradient(1200px 630px at 0% 0%, #fff6ee 0%, #fbf7f2 45%, #f6ece2 100%);
+    color: #1f1b16; display: flex; align-items: center; padding: 0 72px; gap: 56px;
+  }
+  .left { flex: 1; }
+  .brand { display: flex; align-items: center; gap: 18px; margin-bottom: 34px; }
+  .logo { width: 76px; height: 76px; border-radius: 20px; background: #e2572b; display: grid; place-items: center; box-shadow: 0 10px 24px rgba(226,87,43,.35); }
+  .logo svg { width: 46px; height: 46px; }
+  .name { font-size: 40px; font-weight: 800; letter-spacing: -.5px; }
+  h1 { font-size: 68px; line-height: 1.04; font-weight: 800; letter-spacing: -1.5px; margin-bottom: 26px; }
+  h1 em { font-style: normal; color: #e2572b; }
+  .steps { display: flex; gap: 12px; flex-wrap: wrap; }
+  .step { font-size: 24px; font-weight: 600; padding: 10px 18px; border-radius: 999px; background: #fff; border: 2px solid #eadfd3; color: #4a4239; }
+  .step b { color: #e2572b; margin-right: 6px; }
+
+  .card { width: 430px; background: #fff; border: 2px solid #eadfd3; border-radius: 28px; padding: 26px 26px 22px; box-shadow: 0 24px 60px rgba(60,40,20,.14); transform: rotate(2deg); }
+  .card h3 { font-size: 22px; margin-bottom: 4px; }
+  .card .sub { font-size: 16px; color: #6f665c; margin-bottom: 14px; }
+  .people { display: flex; gap: 8px; margin-bottom: 14px; }
+  .chip { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; padding: 5px 11px; border-radius: 999px; background: #fbf7f2; border: 1.5px solid #eadfd3; }
+  .chip i { width: 11px; height: 11px; border-radius: 50%; }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .wd { text-align: center; font-size: 13px; color: #6f665c; padding-bottom: 2px; }
+  .d { aspect-ratio: 1; border-radius: 10px; border: 1.5px solid #eadfd3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 17px; font-weight: 700; position: relative; }
+  .d.off { border-style: dashed; color: #cfc6bb; }
+  .dots { display: flex; gap: 2px; height: 6px; }
+  .dots i { width: 6px; height: 6px; border-radius: 50%; }
+  .d.me { box-shadow: inset 0 0 0 3px #4363d8; }
+  .d.top::before { content: "★"; position: absolute; top: 2px; left: 5px; font-size: 12px; color: #d99a00; }
+
+  /* App icon mode: full-bleed square (iOS/Android round the corners themselves) */
+  body.icon { width: 512px; height: 512px; padding: 0; background: #e2572b; justify-content: center; }
+  body.icon .left, body.icon .card { display: none; }
+  body.icon .big { display: block; width: 300px; height: 300px; }
+  .big { display: none; }
+</style>
+</head>
+<body>
+  <svg class="big" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg>
+
+  <div class="left">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg></div>
+      <div class="name">Arat! Kailan Ba?</div>
+    </div>
+    <h1>Find the day<br><em>everyone's free.</em></h1>
+    <div class="steps">
+      <span class="step"><b>1</b>Create an event</span>
+      <span class="step"><b>2</b>Share the link</span>
+      <span class="step"><b>3</b>Pick your days</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Barkada dinner 🍜</h3>
+    <div class="sub">4 people · best day ★ Sat, Jan 9</div>
+    <div class="people">
+      <span class="chip"><i style="background:#e6194b"></i>Ana</span>
+      <span class="chip"><i style="background:#3cb44b"></i>Ben</span>
+      <span class="chip"><i style="background:#4363d8"></i>Cara</span>
+      <span class="chip"><i style="background:#f58231"></i>Dan</span>
+    </div>
+    <div class="grid" id="g"></div>
+  </div>
+
+<script>
+  if (location.search.includes("icon")) document.body.className = "icon";
+  const C = ["#e6194b", "#3cb44b", "#4363d8", "#f58231"];
+  // who is free on each day (indexes into C); Jan 2027 starts on a Friday
+  const free = { 4:[0], 5:[0,1], 6:[0,1,2], 7:[1,2], 8:[0,1,2], 9:[0,1,2,3], 10:[2,3], 11:[3], 12:[1,3], 13:[0,1,3], 14:[0], 15:[1,2], 16:[0,1,3], 17:[2] };
+  const g = document.getElementById("g");
+  let h = ["S","M","T","W","T","F","S"].map(d => `<div class="wd">${d}</div>`).join("");
+  for (let i = 0; i < 5; i++) h += `<div class="d off" style="visibility:hidden"></div>`;
+  for (let d = 1; d <= 23; d++) {
+    const f = free[d];
+    if (!f) { h += `<div class="d off">${d}</div>`; continue; }
+    const heat = f.length / 4;
+    const cls = ["d", f.includes(2) && "me", f.length === 4 && "top"].filter(Boolean).join(" ");
+    h += `<div class="${cls}" style="background:rgba(226,87,43,${(heat * .34).toFixed(2)})">${d}<span class="dots">${f.map(i => `<i style="background:${C[i]}"></i>`).join("")}</span></div>`;
+  }
+  g.innerHTML = h;
+</script>
+</body>
+</html>

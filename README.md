@@ -58,6 +58,7 @@ npx serve .
 | `index.html` | Page shell |
 | `app.js` | Create event, event page, live availability |
 | `style.css` | Styles |
+| `assets/` | Link-preview image (`og.png`, 1200×630), app icons, web manifest. Sources in `assets/src/og.html` |
 | `icons.js` | Inline SVG icons from [Lucide](https://lucide.dev) (ISC License) |
 | `config.js` | Your Firebase web config |
 | `firestore.rules` | Firestore security rules (`firebase deploy --only firestore:rules`) |
