@@ -5,7 +5,7 @@ service cloud.firestore {
     // Events can be opened by id (from the invite link) but not listed.
     match /events/{eventId} {
       allow get: if true;
-      allow create: if request.resource.data.keys().hasOnly(['title', 'note', 'start', 'end', 'createdAt'])
+      allow create: if request.resource.data.keys().hasOnly(['title', 'note', 'start', 'end', 'createdAt', 'expireAt'])
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0
         && request.resource.data.title.size() <= 80
@@ -14,20 +14,37 @@ service cloud.firestore {
         && request.resource.data.start is string
         && request.resource.data.end is string
         && request.resource.data.start.size() == 10
-        && request.resource.data.end.size() == 10;
+        && request.resource.data.end.size() == 10
+        // TTL field: must be in the future, and no more than ~400 days out
+        // (365 days ahead + 30-day grace + margin).
+        && request.resource.data.expireAt is timestamp
+        && request.resource.data.expireAt > request.time
+        && request.resource.data.expireAt < request.time + duration.value(400, 'd');
       allow update, delete: if false;
 
       match /participants/{pid} {
         allow read: if true;
-        allow create, update: if exists(/databases/$(db)/documents/events/$(eventId))
-          && request.resource.data.keys().hasOnly(['name', 'dates', 'updatedAt'])
-          && request.resource.data.name is string
-          && request.resource.data.name.size() > 0
-          && request.resource.data.name.size() <= 40
-          && request.resource.data.dates is list
-          && request.resource.data.dates.size() <= 100;
-        allow delete: if true;
+        allow create, update: if validParticipant(get(/databases/$(db)/documents/events/$(eventId)));
+        // Deletes only happen through expiry cleanup (TTL or the admin cleanup job).
+        allow delete: if false;
       }
+    }
+
+    function validParticipant(ev) {
+      let d = request.resource.data;
+      let evExpire = ev.data.get('expireAt', null);
+      return d.keys().hasOnly(['name', 'dates', 'updatedAt', 'expireAt'])
+        && d.name is string
+        && d.name.size() > 0
+        && d.name.size() <= 40
+        && d.dates is list
+        && d.dates.size() <= 100
+        && (
+          // Older events without expiry: no expireAt on picks either.
+          (evExpire == null && !('expireAt' in d))
+          // Events with expiry: picks carry the same expiry, and the event hasn't expired yet.
+          || (evExpire != null && d.get('expireAt', null) == evExpire && evExpire > request.time)
+        );
     }
 
     match /{document=**} {

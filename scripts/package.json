@@ -1,0 +1,10 @@
+{
+  "name": "arat-kailan-ba-cleanup",
+  "private": true,
+  "type": "module",
+  "description": "Daily cleanup of expired events (free alternative to Firestore TTL)",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "firebase-admin": "^14.5.1"
+  }
+}

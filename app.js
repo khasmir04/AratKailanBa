@@ -3,6 +3,7 @@ import { firebaseConfig } from "./config.js";
 const FB = "https://www.gstatic.com/firebasejs/12.6.0/";
 const MAX_DAYS = 92;       // longest range an event can cover
 const MAX_AHEAD_DAYS = 365; // how far ahead an event can start/end
+const EXPIRE_DAYS = 30;     // events and picks are deleted this many days after the last date
 
 // Distinct colors for participants (all readable on a white background).
 const PALETTE = [
@@ -20,6 +21,8 @@ const fromISO = (s) => { const [y, m, d] = s.split("-").map(Number); return new 
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const daysBetween = (a, b) => Math.round((fromISO(b) - fromISO(a)) / 86400000);
 const todayISO = () => toISO(new Date());
+// Expires at the end of the 30th day after the last date (local time of whoever computes it).
+const expiryFor = (endISO) => addDays(fromISO(endISO), EXPIRE_DAYS + 1);
 const SHORT = { weekday: "short", month: "short", day: "numeric" };
 const LONG = { weekday: "short", month: "short", day: "numeric", year: "numeric" };
 const fmt = (s, o = SHORT) => fromISO(s).toLocaleDateString(undefined, o);
@@ -156,7 +159,11 @@ function renderCreate() {
     btn.textContent = "Creating…";
     try {
       const id = randId();
-      await fs.setDoc(fs.doc(db, "events", id), { title, note, start, end, createdAt: fs.serverTimestamp() });
+      await fs.setDoc(fs.doc(db, "events", id), {
+        title, note, start, end,
+        createdAt: fs.serverTimestamp(),
+        expireAt: fs.Timestamp.fromDate(expiryFor(end)), // Firestore TTL field
+      });
       location.href = `?e=${id}`;
     } catch (x) {
       console.error(x);
@@ -173,11 +180,21 @@ async function renderEvent(id) {
   try { snap = await fs.getDoc(fs.doc(db, "events", id)); } catch (x) { console.error(x); }
   if (!snap || !snap.exists()) {
     app.innerHTML = `<section class="card"><h2>Event not found</h2>
-      <p class="muted">The link may be wrong or incomplete.</p><a class="btn primary" href="./">Create a new event</a></section>`;
+      <p class="muted">The link may be wrong or incomplete, or the event expired. Events are removed ${EXPIRE_DAYS} days after their last date.</p><a class="btn primary" href="./">Create a new event</a></section>`;
     return;
   }
 
   const ev = snap.data();
+  // Older events have no expireAt; work it out from the last date.
+  const expires = ev.expireAt?.toDate?.() ?? expiryFor(ev.end);
+  if (new Date() >= expires) {
+    document.title = "Event expired · Arat! Kailan Ba?";
+    app.innerHTML = `<section class="card"><h2>This event has expired ⌛</h2>
+      <p><strong>${esc(ev.title)}</strong> covered ${fmt(ev.start, LONG)} to ${fmt(ev.end, LONG)}.</p>
+      <p class="muted">Events and everyone's picks are removed ${EXPIRE_DAYS} days after the last date, so this one can't be viewed or edited anymore.</p>
+      <a class="btn primary" href="./">Plan a new hangout</a></section>`;
+    return;
+  }
   const dates = [];
   for (let i = 0; i <= daysBetween(ev.start, ev.end); i++) dates.push(toISO(addDays(fromISO(ev.start), i)));
   const inRange = new Set(dates);
@@ -207,7 +224,8 @@ async function renderEvent(id) {
     <section class="card">
       <h2>${esc(ev.title)}</h2>
       ${ev.note ? `<p class="note">${esc(ev.note)}</p>` : ""}
-      <p class="muted small">Picking between ${fmt(ev.start, LONG)} and ${fmt(ev.end, LONG)}</p>
+      <p class="muted small">Picking between ${fmt(ev.start, LONG)} and ${fmt(ev.end, LONG)}<br>
+        This link and all picks expire on ${expires.toLocaleDateString(undefined, LONG)}.</p>
       <div class="share">
         <input id="link" readonly value="${esc(link)}" aria-label="Invite link">
         <button class="btn primary" id="copy">Copy invite link</button>
@@ -263,6 +281,7 @@ async function renderEvent(id) {
           name: state.meName,
           dates: [...state.mine].filter((d) => inRange.has(d)).sort(),
           updatedAt: fs.serverTimestamp(),
+          ...(ev.expireAt ? { expireAt: ev.expireAt } : {}), // same TTL as the event
         });
         setStatus("Saved ✓");
       } catch (x) {

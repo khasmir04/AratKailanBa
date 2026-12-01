@@ -1,0 +1,52 @@
+name: Clean up expired events
+
+on:
+  schedule:
+    - cron: "17 19 * * *" # daily, 3:17 AM Philippine time
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only list what would be deleted"
+        type: boolean
+        default: false
+      backfill:
+        description: "Also add an expiry date to older events that don't have one"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write # lets the job re-enable its own schedule (see last step)
+
+concurrency: cleanup
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install firebase-admin
+        working-directory: scripts
+        run: npm install --no-audit --no-fund
+
+      - name: Delete expired events and picks
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          BACKFILL: ${{ inputs.backfill || 'false' }}
+        run: node cleanup.mjs
+
+      # GitHub disables scheduled workflows in public repos after 60 days without commits.
+      # Re-enabling it on every run keeps the daily cleanup going.
+      - name: Keep the schedule alive
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/cleanup.yml/enable"
