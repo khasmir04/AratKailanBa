@@ -1,8 +1,7 @@
 import { firebaseConfig } from "./config.js";
 
 const FB = "https://www.gstatic.com/firebasejs/12.6.0/";
-const MAX_DAYS = 92;       // longest range an event can cover
-const MAX_AHEAD_DAYS = 365; // how far ahead an event can start/end
+const MAX_AHEAD_DAYS = 365; // how far ahead an event can start (the range itself can then run up to 1 year)
 const EXPIRE_DAYS = 30;     // events and picks are deleted this many days after the last date
 
 // Distinct colors for participants (all readable on a white background).
@@ -21,6 +20,21 @@ const fromISO = (s) => { const [y, m, d] = s.split("-").map(Number); return new 
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const daysBetween = (a, b) => Math.round((fromISO(b) - fromISO(a)) / 86400000);
 const todayISO = () => toISO(new Date());
+const monthStart = (iso) => { const d = fromISO(iso); return new Date(d.getFullYear(), d.getMonth(), 1); };
+// Longest allowed range: same calendar date one year later.
+const oneYearAfter = (iso) => { const d = fromISO(iso); return toISO(new Date(d.getFullYear() + 1, d.getMonth(), d.getDate())); };
+
+// Horizontal swipe (phones): calls onSwipe(+1) for left swipe (next), -1 for right swipe (previous).
+function addSwipe(el, onSwipe) {
+  let x0 = null, y0 = null;
+  el.addEventListener("touchstart", (e) => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
+  el.addEventListener("touchend", (e) => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) onSwipe(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
 // Expires at the end of the 30th day after the last date (local time of whoever computes it).
 const expiryFor = (endISO) => addDays(fromISO(endISO), EXPIRE_DAYS + 1);
 const SHORT = { weekday: "short", month: "short", day: "numeric" };
@@ -80,7 +94,6 @@ function renderCreate() {
   const today = todayISO();
   const maxISO = toISO(addDays(now, MAX_AHEAD_DAYS));
   const minMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  const maxMonth = new Date(fromISO(maxISO).getFullYear(), fromISO(maxISO).getMonth(), 1);
   const st = { view: minMonth, start: null, end: null };
 
   app.innerHTML = `
@@ -106,6 +119,11 @@ function renderCreate() {
   const draw = () => {
     const y = st.view.getFullYear(), m = st.view.getMonth();
     const lo = st.start, hi = st.end || st.start;
+    // While choosing the last day, allow up to 1 year after the first day.
+    const limitISO = st.start && !st.end ? oneYearAfter(st.start) : maxISO;
+    const lastISO = [limitISO, st.end || ""].sort().pop();
+    const maxMonth = monthStart(lastISO);
+    if (st.view > maxMonth) st.view = maxMonth;
     $("#picker").innerHTML = `
       <div class="pnav">
         <button type="button" class="navbtn" data-nav="-1" ${st.view > minMonth ? "" : "disabled"} aria-label="Previous month">‹</button>
@@ -113,34 +131,40 @@ function renderCreate() {
         <button type="button" class="navbtn" data-nav="1" ${st.view < maxMonth ? "" : "disabled"} aria-label="Next month">›</button>
       </div>
       ${monthGrid(y, m, (iso, d) => {
-        const off = iso < today || iso > maxISO;
         const inR = lo && iso >= lo && iso <= hi;
+        const off = !inR && (iso < today || iso > limitISO);
         const cls = ["pday", off && "past", inR && "inr", (iso === lo || iso === hi) && "ends", iso === today && "today"].filter(Boolean).join(" ");
         return `<button type="button" class="${cls}" data-d="${iso}" ${off ? "disabled" : ""} aria-pressed="${!!inR}" aria-label="${fmt(iso, LONG)}">${d}</button>`;
       })}`;
     $("#rangeHint").textContent = !lo
       ? "Tap the first day that could work, then the last day. Past days can't be picked."
       : !st.end
-        ? `Starts ${fmt(lo)}. Now tap the last day, or leave it as a one-day event.`
-        : `${fmt(lo)} – ${fmt(hi)} · ${plural(daysBetween(lo, hi) + 1, "day")}. Tap any day to start over.`;
+        ? `Starts ${fmt(lo)}. Now tap the last day (up to 1 year later; use › to change month), or leave it as a one-day event.`
+        : `${fmt(lo, lo.slice(0, 4) === hi.slice(0, 4) ? SHORT : LONG)} – ${fmt(hi, LONG)} · ${plural(daysBetween(lo, hi) + 1, "day")}. Tap any day to start over.`;
   };
 
   $("#picker").addEventListener("click", (e) => {
     const nav = e.target.closest("[data-nav]");
-    if (nav) {
-      st.view = new Date(st.view.getFullYear(), st.view.getMonth() + Number(nav.dataset.nav), 1);
-      return draw();
-    }
+    if (nav) return move(Number(nav.dataset.nav));
     const b = e.target.closest("button.pday");
     if (!b || b.disabled) return;
     const d = b.dataset.d;
     err.hidden = true;
     if (!st.start || st.end) { st.start = d; st.end = null; }
     else if (d < st.start) { st.start = d; }
-    else if (daysBetween(st.start, d) >= MAX_DAYS) { showErr(err, `Keep the range to ${MAX_DAYS} days or less.`); return; }
+    else if (d > oneYearAfter(st.start)) { showErr(err, "Keep the range to 1 year or less."); return; }
     else { st.end = d; }
     draw();
   });
+  // Arrows and swipes move one month, within the allowed window.
+  const move = (dir) => {
+    const next = new Date(st.view.getFullYear(), st.view.getMonth() + dir, 1);
+    const prev = $("#picker [data-nav='" + dir + "']");
+    if (next < minMonth || prev?.disabled) return;
+    st.view = next;
+    draw();
+  };
+  addSwipe($("#picker"), move);
   draw();
 
   $("#create").onsubmit = async (e) => {
@@ -209,11 +233,17 @@ async function renderEvent(id) {
     mine: new Set(),
     mineLoaded: false,
     selected: null,
+    viewIdx: 0,                 // which month of the event is shown
     firstSnap: true,
     mode: "day",                // "day" = tap single days, "range" = tap first + last day
     anchor: null,               // first day of a range in range mode
     drag: null,                 // { action } while mouse-dragging
   };
+  // Months the event covers; open on the month of today (or the first upcoming day).
+  const months = [];
+  for (let m = monthStart(ev.start); m <= fromISO(ev.end); m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) months.push(m);
+  const monthIdxOf = (iso) => { const d = fromISO(iso); return months.findIndex((m) => m.getFullYear() === d.getFullYear() && m.getMonth() === d.getMonth()); };
+  state.viewIdx = Math.max(0, monthIdxOf(dates.find((d) => !isPast(d)) || ev.start));
   const rangeDates = (a, b) => {
     const [i, j] = [dates.indexOf(a), dates.indexOf(b)].sort((x, y) => x - y);
     return dates.slice(i, j + 1).filter((d) => !isPast(d));
@@ -240,6 +270,7 @@ async function renderEvent(id) {
       </div>
       <div id="people" class="chips"></div>
       <p class="muted small" id="hint"></p>
+      <div id="monthNav"></div>
       <div id="cal"></div>
       <div id="detail" class="detail-wrap"></div>
     </section>
@@ -363,20 +394,60 @@ async function renderEvent(id) {
     }
   };
 
+  const shortMonth = (m) => m.toLocaleDateString(undefined, { month: "short" })
+    + (months[0].getFullYear() !== months[months.length - 1].getFullYear() ? ` '${String(m.getFullYear()).slice(2)}` : "");
+  const renderMonthNav = (isTop) => {
+    const el = $("#monthNav");
+    const m = months[state.viewIdx];
+    if (months.length === 1) { el.innerHTML = `<h4 class="mtitle">${monthLabel(m)}</h4>`; return; }
+    const meColor = state.meId ? colorOf(state.meId) : null;
+    const chips = months.map((mm, i) => {
+      const inM = dates.filter((d) => monthIdxOf(d) === i);
+      const mineHere = meColor && inM.some((d) => state.mine.has(d));
+      const top = inM.some(isTop);
+      return `<button class="mchip ${i === state.viewIdx ? "on" : ""}" data-month="${i}" aria-current="${i === state.viewIdx}"
+        aria-label="${monthLabel(mm)}${top ? ", has a best day" : ""}${mineHere ? ", you picked days" : ""}">${top ? "★ " : ""}${shortMonth(mm)}${mineHere ? `<i class="pdot" style="background:${meColor}"></i>` : ""}</button>`;
+    }).join("");
+    el.innerHTML = `
+      <div class="pnav">
+        <button class="navbtn" data-step="-1" ${state.viewIdx === 0 ? "disabled" : ""} aria-label="Previous month">‹</button>
+        <strong>${monthLabel(m)} <span class="muted small">${state.viewIdx + 1}/${months.length}</span></strong>
+        <button class="navbtn" data-step="1" ${state.viewIdx === months.length - 1 ? "disabled" : ""} aria-label="Next month">›</button>
+      </div>
+      <div class="mchips" role="tablist" aria-label="Jump to month">${chips}</div>`;
+    // Keep the current month's chip in view without scrolling the page.
+    const strip = el.querySelector(".mchips"), on = strip.querySelector(".on");
+    strip.scrollLeft = on.offsetLeft - strip.clientWidth / 2 + on.offsetWidth / 2;
+  };
+  const showMonth = (i) => {
+    if (i < 0 || i >= months.length || i === state.viewIdx) return;
+    state.viewIdx = i;
+    renderResults();
+  };
+  $("#monthNav").addEventListener("click", (e) => {
+    const step = e.target.closest("[data-step]");
+    if (step) return showMonth(state.viewIdx + Number(step.dataset.step));
+    const chip = e.target.closest("[data-month]");
+    if (chip) showMonth(Number(chip.dataset.month));
+  });
+  addSwipe($("#cal"), (dir) => showMonth(state.viewIdx + dir));
+
   const renderCal = (t) => {
     const total = allPeople().length;
     const max = Math.max(0, ...dates.filter((d) => !isPast(d)).map((d) => t.get(d).length));
-    const first = fromISO(ev.start), last = fromISO(ev.end);
+    const isTop = (iso) => !isPast(iso) && max > 0 && t.get(iso).length === max;
+    renderMonthNav(isTop);
     let html = "";
-    for (let m = new Date(first.getFullYear(), first.getMonth(), 1); m <= last; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
-      html += `<div class="month"><h4>${monthLabel(m)}</h4>`;
+    {
+      const m = months[state.viewIdx];
+      html += `<div class="month">`;
       html += monthGrid(m.getFullYear(), m.getMonth(), (iso, d) => {
         if (!inRange.has(iso)) return `<div class="day off" aria-hidden="true">${d}</div>`;
         const free = t.get(iso);
         const c = free.length;
         const past = isPast(iso);
         const heat = total ? c / total : 0;
-        const cls = ["day", past && "past", state.mine.has(iso) && "mine", !past && c && c === max && "top",
+        const cls = ["day", past && "past", state.mine.has(iso) && "mine", isTop(iso) && "top",
           state.selected === iso && "sel", state.anchor === iso && "anchor"].filter(Boolean).join(" ");
         const dots = free.slice(0, 8).map((p) => `<i style="background:${colorOf(p.pid)}"></i>`).join("")
           + (c > 8 ? `<em>+${c - 8}</em>` : "");
@@ -393,7 +464,7 @@ async function renderEvent(id) {
     $("#hint").textContent = !state.meId
       ? "Each dot is a person who's free. Add your name above to start picking."
       : state.mode === "range"
-        ? (state.anchor ? `Now tap the last day of the range (starting ${fmt(state.anchor)}).` : "Tap the first day of the range, then the last. Tap a range you already picked to unmark it.")
+        ? (state.anchor ? `Now tap the last day of the range (starting ${fmt(state.anchor)}). You can switch months first.` : "Tap the first day of the range, then the last. Tap a range you already picked to unmark it.")
         : "Tap a day to mark or unmark it. On a computer you can also click and drag.";
   };
 
@@ -419,11 +490,23 @@ async function renderEvent(id) {
     $("#best").innerHTML = !upcoming.length
       ? `<p class="muted">All of this event's dates have passed.</p>`
       : ranked.length
-        ? `<ul class="best">${ranked.map(([d, a]) => `<li>
-            <div class="bl"><span class="d">${fmt(d)}</span><span class="c">${a.length === total ? "All 🎉" : `${a.length}/${total}`}</span></div>
+        ? `<ul class="best">${ranked.map(([d, a]) => `<li role="button" tabindex="0" data-goto="${d}" aria-label="Show ${fmt(d, LONG)} on the calendar">
+            <div class="bl"><span class="d">${fmt(d, ev.start.slice(0, 4) === ev.end.slice(0, 4) ? SHORT : LONG)}</span><span class="c">${a.length === total ? "All 🎉" : `${a.length}/${total}`}</span></div>
             <div class="minis">${nameChips(a)}</div></li>`).join("")}</ul>`
         : `<p class="muted">No picks yet. Share the link to get everyone in!</p>`;
   };
+
+  const gotoDay = (li) => {
+    state.selected = li.dataset.goto;
+    state.viewIdx = monthIdxOf(li.dataset.goto);
+    renderResults();
+    $("#monthNav").scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  $("#best").addEventListener("click", (e) => { const li = e.target.closest("[data-goto]"); if (li) gotoDay(li); });
+  $("#best").addEventListener("keydown", (e) => {
+    const li = e.target.closest("[data-goto]");
+    if (li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); gotoDay(li); }
+  });
 
   const renderPeople = () => {
     const list = allPeople();

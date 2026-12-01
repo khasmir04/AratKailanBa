@@ -15,11 +15,11 @@ service cloud.firestore {
         && request.resource.data.end is string
         && request.resource.data.start.size() == 10
         && request.resource.data.end.size() == 10
-        // TTL field: must be in the future, and no more than ~400 days out
-        // (365 days ahead + 30-day grace + margin).
+        // Expiry field: must be in the future, and no more than ~800 days out
+        // (start up to 365 days ahead + range up to 1 year + 30-day grace + margin).
         && request.resource.data.expireAt is timestamp
         && request.resource.data.expireAt > request.time
-        && request.resource.data.expireAt < request.time + duration.value(400, 'd');
+        && request.resource.data.expireAt < request.time + duration.value(800, 'd');
       allow update, delete: if false;
 
       match /participants/{pid} {
@@ -38,7 +38,7 @@ service cloud.firestore {
         && d.name.size() > 0
         && d.name.size() <= 40
         && d.dates is list
-        && d.dates.size() <= 100
+        && d.dates.size() <= 400
         && (
           // Older events without expiry: no expireAt on picks either.
           (evExpire == null && !('expireAt' in d))

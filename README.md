@@ -1,6 +1,6 @@
 # Arat! Kailan Ba? 📅
 
-A simple, free "when is everyone free?" planner. Create an event with a date range, share the invite link, and everyone taps the days they're free. A heatmap and a "Best days" list show which day works for the most people, and it updates live.
+A simple, free "when is everyone free?" planner. Create an event with a date range (up to 1 year), share the invite link, and everyone taps the days they're free. A heatmap and a "Best days" list show which day works for the most people, and it updates live.
 
 - Static site hosted on **GitHub Pages**
 - Data stored in **Firebase Cloud Firestore** (free Spark plan, no credit card, no sleeping or pausing)
