@@ -68,11 +68,14 @@ function monthGrid(year, month, cellFn) {
 }
 
 // ---------- theme (System / Light / Dark) ----------
-const ICONS = { system: icon("monitor"), light: icon("sun"), dark: icon("moon") };
+// A 3-way pill in the header: left = follow the system, middle = light, right = dark.
 const THEME_KEY = "akb:theme";
-const themeBtn = $("#themeBtn"), themeMenu = $("#themeMenu");
+const THEMES = ["system", "light", "dark"];
+const themePill = $("#themePill");
+const themeBtns = [...themePill.querySelectorAll("[data-theme-choice]")];
 const getTheme = () => { try { return localStorage.getItem(THEME_KEY) || "system"; } catch { return "system"; } };
 function applyTheme(choice) {
+  if (!THEMES.includes(choice)) choice = "system";
   const root = document.documentElement;
   if (choice === "light" || choice === "dark") root.dataset.theme = choice;
   else delete root.dataset.theme;
@@ -80,36 +83,27 @@ function applyTheme(choice) {
   // Browser/status bar color: fixed for an explicit choice, per-system otherwise.
   const metas = document.querySelectorAll('meta[name="theme-color"]');
   metas.forEach((m) => (m.content = choice === "dark" ? "#14110e" : choice === "light" ? "#fbf7f2" : m.media.includes("dark") ? "#14110e" : "#fbf7f2"));
-  $("#themeIcon").innerHTML = ICONS[choice];
-  $("#themeLabel").textContent = `Theme: ${choice[0].toUpperCase() + choice.slice(1)}`;
-  themeBtn.title = $("#themeLabel").textContent;
-  themeMenu.querySelectorAll("[data-theme-choice]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.themeChoice === choice)));
+  themePill.style.setProperty("--i", THEMES.indexOf(choice));
+  themeBtns.forEach((b) => {
+    const on = b.dataset.themeChoice === choice;
+    b.setAttribute("aria-checked", String(on));
+    b.tabIndex = on ? 0 : -1; // arrow keys move between the three
+  });
 }
-const openMenu = (open) => {
-  themeMenu.hidden = !open;
-  themeBtn.setAttribute("aria-expanded", String(open));
-  if (open) themeMenu.querySelector('[aria-checked="true"]')?.focus();
-};
-themeMenu.querySelectorAll("[data-icon]").forEach((el) => (el.innerHTML = ICONS[el.dataset.icon]));
-themeBtn.addEventListener("click", (e) => { e.stopPropagation(); openMenu(themeMenu.hidden); });
-themeMenu.addEventListener("click", (e) => {
+themePill.addEventListener("click", (e) => {
   const b = e.target.closest("[data-theme-choice]");
-  if (!b) return;
-  applyTheme(b.dataset.themeChoice);
-  openMenu(false);
-  themeBtn.focus();
+  if (b) applyTheme(b.dataset.themeChoice);
 });
-themeMenu.addEventListener("keydown", (e) => {
-  const items = [...themeMenu.querySelectorAll("button")];
-  const i = items.indexOf(document.activeElement);
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
-  }
+themePill.addEventListener("keydown", (e) => {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const next = THEMES[(THEMES.indexOf(getTheme()) + step + 3) % 3];
+  applyTheme(next);
+  themeBtns[THEMES.indexOf(next)].focus();
 });
-document.addEventListener("click", (e) => { if (!themeMenu.hidden && !e.target.closest(".theme")) openMenu(false); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !themeMenu.hidden) { openMenu(false); themeBtn.focus(); } });
 applyTheme(getTheme());
+requestAnimationFrame(() => requestAnimationFrame(() => themePill.classList.add("ready"))); // animate only real switches
 
 // ---------- boot ----------
 const configured = firebaseConfig?.apiKey && !firebaseConfig.apiKey.startsWith("PASTE") && firebaseConfig.projectId;
@@ -301,6 +295,10 @@ async function renderEvent(id) {
     mode: "day",                // "day" = tap single days, "range" = tap first + last day
     anchor: null,               // first day of a range in range mode
     drag: null,                 // { action } while mouse-dragging
+    polls: [],                  // [{ id, question, options[], multi, by }]
+    pollsLoaded: false,
+    myVotes: {},                // pollId -> [option indexes]
+    openWho: new Set(),         // polls with "who voted" expanded
   };
   // Months the event covers; open on the month of today (or the first upcoming day).
   const months = [];
@@ -338,9 +336,19 @@ async function renderEvent(id) {
       <div id="cal"></div>
       <div id="detail" class="detail-wrap"></div>
     </section>
-    <section class="card"><h3>${icon("star", "fill star")}Best days</h3><div id="best"></div></section>`;
+    <section class="card"><h3>${icon("star", "fill star")}Best days</h3><div id="best"></div></section>
+    <section class="card" id="pollsCard">
+      <div class="cal-head">
+        <h3>${icon("vote")}Polls</h3>
+        <button class="btn small ghost" id="newPoll">${icon("plus")}New poll</button>
+      </div>
+      <p class="muted small" id="pollsIntro">Settle the other details too: where to eat, what to do, who brings what.</p>
+      <div id="pollForm"></div>
+      <div id="polls"></div>
+    </section>`;
 
-  const invite = () => openInvite({ title: ev.title, note: ev.note, host: ev.host, start: ev.start, end: ev.end, link });
+  const invite = () => openInvite({ title: ev.title, note: ev.note, host: ev.host, start: ev.start, end: ev.end, link,
+    polls: state.polls.map((p) => p.question) });
   $("#inviteBtn").onclick = invite;
   $("#link").addEventListener("focus", (e) => e.target.select());
   $("#copy").onclick = async () => {
@@ -362,9 +370,9 @@ async function renderEvent(id) {
   const allPeople = () => {
     const list = [];
     for (const [pid, p] of state.people) {
-      list.push(pid === state.meId ? { pid, name: p.name, dates: [...state.mine] } : { pid, ...p });
+      list.push(pid === state.meId ? { pid, name: p.name, dates: [...state.mine], votes: state.myVotes } : { pid, ...p });
     }
-    if (state.meId && state.mineLoaded && !state.people.has(state.meId)) list.push({ pid: state.meId, name: state.meName, dates: [...state.mine] });
+    if (state.meId && state.mineLoaded && !state.people.has(state.meId)) list.push({ pid: state.meId, name: state.meName, dates: [...state.mine], votes: state.myVotes });
     return list.sort((a, b) => a.name.localeCompare(b.name));
   };
   const tally = () => {
@@ -381,10 +389,14 @@ async function renderEvent(id) {
     clearTimeout(saveTimer);
     setStatus("Saving…");
     saveTimer = setTimeout(async () => {
+      // Poll votes ride along in the same doc, so each person has one record with one color.
+      const votes = Object.fromEntries(Object.entries(state.myVotes).filter(([pid, v]) =>
+        v.length && (!state.pollsLoaded || state.polls.some((p) => p.id === pid))));
       try {
         await fs.setDoc(fs.doc(db, "events", id, "participants", state.meId), {
           name: state.meName,
           dates: [...state.mine].filter((d) => inRange.has(d)).sort(),
+          ...(Object.keys(votes).length ? { votes } : {}),
           updatedAt: fs.serverTimestamp(),
           ...(ev.expireAt ? { expireAt: ev.expireAt } : {}), // same TTL as the event
         });
@@ -418,6 +430,7 @@ async function renderEvent(id) {
           state.meId = existing[0];
           state.meName = existing[1].name;
           state.mine = new Set(existing[1].dates);
+          state.myVotes = { ...(existing[1].votes || {}) };
         } else {
           // Give the newcomer the first color nobody in this event has yet.
           const used = new Set([...state.people.keys()].map(colorIdx));
@@ -426,6 +439,7 @@ async function renderEvent(id) {
           state.meId = `c${idx}-${randId(10)}`;
           state.meName = name;
           state.mine = new Set();
+          state.myVotes = {};
         }
         state.mineLoaded = true;
         localStorage.setItem(meKey, state.meId);
@@ -462,7 +476,7 @@ async function renderEvent(id) {
       };
       $("#notMe").onclick = () => {
         localStorage.removeItem(meKey);
-        state.meId = null; state.meName = ""; state.mine = new Set(); state.mineLoaded = false; state.anchor = null; state.mode = "day";
+        state.meId = null; state.meName = ""; state.mine = new Set(); state.myVotes = {}; state.mineLoaded = false; state.anchor = null; state.mode = "day";
         renderAll();
       };
     }
@@ -596,6 +610,7 @@ async function renderEvent(id) {
     renderDetail(t);
     renderBest(t);
     renderPeople();
+    renderPolls();
     const s = $("#status");
     if (s) s.textContent = statusText();
     const c = $("#clearMine");
@@ -659,10 +674,218 @@ async function renderEvent(id) {
     setTimeout(() => (suppressClick = false), 0);
   });
 
+  // ----- polls -----
+  const MAX_OPTIONS = 20;
+  const votesOf = (person, pollId) => person.votes?.[pollId] || [];
+  const askToJoin = () => {
+    toast("Add your name first, then you can vote.");
+    $("#me").scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => $("#join input")?.focus({ preventScroll: true }), 350);
+  };
+
+  function renderPolls(force = false) {
+    const el = $("#polls");
+    if (!el) return;
+    // Don't wipe an "Add an option" box someone is typing in (votes arriving live would redraw it).
+    if (!force && document.activeElement?.closest?.("#polls .addopt")) return;
+    $("#pollsIntro").hidden = state.polls.length > 0;
+    if (!state.pollsLoaded) { el.innerHTML = ""; return; }
+    if (!state.polls.length) { el.innerHTML = ""; return; }
+    const people = allPeople();
+    el.innerHTML = state.polls.map((p) => {
+      const voters = p.options.map((_, i) => people.filter((x) => votesOf(x, p.id).includes(i)));
+      const voted = people.filter((x) => votesOf(x, p.id).length);
+      const max = Math.max(0, ...voters.map((v) => v.length));
+      const mine = new Set(state.myVotes[p.id] || []);
+      const kind = p.multi ? "checkbox" : "radio";
+      return `<div class="poll" data-poll="${p.id}">
+        <div class="poll-q"><strong>${esc(p.question)}</strong>
+          <span class="muted small">${p.multi ? "Pick any" : "Pick one"} · ${plural(voted.length, "voter")}${p.by ? ` · asked by ${esc(p.by)}` : ""}</span></div>
+        <div class="opts" role="group" aria-label="${esc(p.question)}">${p.options.map((o, i) => {
+          const v = voters[i];
+          const lead = max > 0 && v.length === max;
+          return `<button class="opt ${mine.has(i) ? "on" : ""} ${lead ? "lead" : ""}" data-opt="${i}" role="${kind}" aria-checked="${mine.has(i)}"
+              style="--w:${voted.length ? ((v.length / voted.length) * 100).toFixed(1) : 0}%" aria-label="${esc(o)}, ${plural(v.length, "vote")}${lead ? ", leading" : ""}">
+            <span class="box ${kind}">${mine.has(i) ? icon("check") : ""}</span>
+            <span class="ol">${esc(o)}${lead && voted.length > 1 ? ` ${icon("star", "fill star")}` : ""}</span>
+            <span class="ov" aria-hidden="true">${v.slice(0, 5).map((x) => `<i style="background:${colorOf(x.pid)}"></i>`).join("")}${v.length > 5 ? `<em>+${v.length - 5}</em>` : ""}</span>
+            <span class="oc" aria-hidden="true">${v.length}</span></button>`;
+        }).join("")}</div>
+        <div class="poll-foot">
+          ${p.options.length < MAX_OPTIONS ? `<button class="linkbtn small" data-addopt>${icon("plus")}Add an option</button>` : "<span></span>"}
+          ${voted.length ? `<button class="linkbtn small muted-link" data-who aria-expanded="${state.openWho.has(p.id)}">${state.openWho.has(p.id) ? "Hide votes" : "Who voted?"}</button>` : ""}
+        </div>
+        <div class="addopt" hidden></div>
+        ${state.openWho.has(p.id) && voted.length ? `<div class="who">${p.options.map((o, i) => voters[i].length
+          ? `<div class="drow"><span><strong>${esc(o)}</strong></span><span class="minis">${nameChips(voters[i])}</span></div>` : "").join("")}</div>` : ""}
+      </div>`;
+    }).join("");
+  }
+
+  $("#polls").addEventListener("click", async (e) => {
+    const pollEl = e.target.closest("[data-poll]");
+    if (!pollEl) return;
+    const poll = state.polls.find((p) => p.id === pollEl.dataset.poll);
+    if (!poll) return;
+
+    const opt = e.target.closest("[data-opt]");
+    if (opt) {
+      if (!canEdit()) return askToJoin();
+      document.activeElement?.blur?.();
+      const i = Number(opt.dataset.opt);
+      const cur = new Set(state.myVotes[poll.id] || []);
+      if (poll.multi) cur.has(i) ? cur.delete(i) : cur.add(i);
+      else if (cur.has(i)) cur.clear();
+      else { cur.clear(); cur.add(i); }
+      state.myVotes = { ...state.myVotes, [poll.id]: [...cur].sort((a, b) => a - b) };
+      save();
+      renderPolls();
+      pollEl.ownerDocument.querySelector(`[data-poll="${poll.id}"] [data-opt="${i}"]`)?.focus({ preventScroll: true });
+      return;
+    }
+
+    if (e.target.closest("[data-who]")) {
+      state.openWho.has(poll.id) ? state.openWho.delete(poll.id) : state.openWho.add(poll.id);
+      return renderPolls();
+    }
+
+    if (e.target.closest("[data-addopt]")) {
+      const box = pollEl.querySelector(".addopt");
+      box.hidden = false;
+      box.innerHTML = `<form class="join">
+          <input maxlength="80" placeholder="New option" aria-label="New option" enterkeyhint="done" required>
+          <button class="btn primary small" type="submit">Add</button>
+          <button class="btn ghost small sq" type="button" data-cancel aria-label="Cancel">${icon("x")}</button>
+        </form><p class="error small" hidden></p>`;
+      box.querySelector("input").focus();
+      box.querySelector("[data-cancel]").onclick = () => renderPolls(true);
+      box.querySelector("form").onsubmit = async (ev2) => {
+        ev2.preventDefault();
+        const text = box.querySelector("input").value.trim().replace(/\s+/g, " ");
+        const errEl = box.querySelector(".error");
+        if (!text) return showErr(errEl, "Type the option first.");
+        if (poll.options.some((o) => o.toLowerCase() === text.toLowerCase())) return showErr(errEl, "That option is already there.");
+        if (poll.options.length >= MAX_OPTIONS) return showErr(errEl, `Polls can have up to ${MAX_OPTIONS} options.`);
+        box.querySelector("[type=submit]").disabled = true;
+        try {
+          // arrayUnion appends on the server, so options added at the same time don't overwrite each other.
+          await fs.updateDoc(fs.doc(db, "events", id, "polls", poll.id), { options: fs.arrayUnion(text) });
+        } catch (x) {
+          console.error(x);
+          box.querySelector("[type=submit]").disabled = false;
+          showErr(errEl, "Couldn't add it. Check your connection and try again.");
+        }
+      };
+    }
+  });
+
+  const renderPollForm = (open) => {
+    const el = $("#pollForm");
+    $("#newPoll").hidden = open;
+    if (!open) { el.innerHTML = ""; return; }
+    const optRow = (n) => `<div class="optrow"><input name="opt" maxlength="80" placeholder="Option ${n}" aria-label="Option ${n}" enterkeyhint="next">
+      <button type="button" class="btn ghost small sq" data-rm aria-label="Remove option">${icon("x")}</button></div>`;
+    el.innerHTML = `<form class="pollform" id="pollF" novalidate>
+        <label>Question
+          <input name="q" maxlength="120" placeholder="e.g. Where should we eat?" autocomplete="off" enterkeyhint="next"></label>
+        <div class="field"><span class="flabel">Options</span>
+          <div id="optList">${optRow(1)}${optRow(2)}</div>
+          <button type="button" class="linkbtn small" id="moreOpt">${icon("plus")}Add another option</button></div>
+        <label class="check"><input type="checkbox" name="multi" checked><span>Let people pick more than one</span></label>
+        <p class="muted small">Anyone with the link can vote and add options. Polls can't be deleted, but they expire with the event.</p>
+        <p class="error" id="pollErr" hidden></p>
+        <div class="row">
+          <button class="btn primary" type="submit">${icon("check")}Create poll</button>
+          <button class="btn ghost" type="button" id="cancelPoll">Cancel</button>
+        </div>
+      </form>`;
+    const list = $("#optList");
+    const renumber = () => {
+      const rows = [...list.querySelectorAll(".optrow")];
+      rows.forEach((r, i) => {
+        const inp = r.querySelector("input");
+        inp.placeholder = `Option ${i + 1}`;
+        inp.setAttribute("aria-label", `Option ${i + 1}`);
+        r.querySelector("[data-rm]").hidden = rows.length <= 2;
+      });
+      $("#moreOpt").hidden = rows.length >= MAX_OPTIONS;
+    };
+    const addRow = () => {
+      list.insertAdjacentHTML("beforeend", optRow(list.children.length + 1));
+      renumber();
+      list.lastElementChild.querySelector("input").focus();
+    };
+    renumber();
+    $("#moreOpt").onclick = addRow;
+    list.addEventListener("click", (e) => {
+      const rm = e.target.closest("[data-rm]");
+      if (rm) { rm.parentElement.remove(); renumber(); }
+    });
+    // Enter in the last option adds a new one (handy on phones); in other fields it moves on.
+    $("#pollF").addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.target.tagName !== "INPUT" || e.target.type === "checkbox") return;
+      e.preventDefault();
+      const inputs = [...$("#pollF").querySelectorAll('input[name="q"], input[name="opt"]')];
+      const i = inputs.indexOf(e.target);
+      if (i < inputs.length - 1) inputs[i + 1].focus();
+      else if (e.target.value.trim() && list.children.length < MAX_OPTIONS) addRow();
+    });
+    $("#cancelPoll").onclick = () => renderPollForm(false);
+    $("#pollF").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target, errEl = $("#pollErr");
+      errEl.hidden = true;
+      const question = f.q.value.trim().replace(/\s+/g, " ");
+      const options = [];
+      for (const inp of f.querySelectorAll('input[name="opt"]')) {
+        const t = inp.value.trim().replace(/\s+/g, " ");
+        if (t && !options.some((o) => o.toLowerCase() === t.toLowerCase())) options.push(t);
+      }
+      if (!question) { showErr(errEl, "Type a question first."); return f.q.focus(); }
+      if (options.length < 2) return showErr(errEl, "Add at least 2 different options.");
+      if (!ev.expireAt) return showErr(errEl, "Polls aren't available on this older event. Create a new event to use polls.");
+      const btn = f.querySelector("[type=submit]");
+      btn.disabled = true;
+      try {
+        await fs.addDoc(fs.collection(db, "events", id, "polls"), {
+          question, options, multi: f.multi.checked,
+          ...(state.meName ? { by: state.meName } : {}),
+          createdAt: fs.serverTimestamp(),
+          expireAt: ev.expireAt, // removed together with the event
+        });
+        renderPollForm(false);
+        toast("Poll added");
+      } catch (x) {
+        console.error(x);
+        btn.disabled = false;
+        showErr(errEl, "Couldn't create the poll. Check your connection and try again.");
+      }
+    };
+    $("#pollF").q.focus();
+  };
+  $("#newPoll").onclick = () => renderPollForm(true);
+
+  fs.onSnapshot(fs.query(fs.collection(db, "events", id, "polls"), fs.orderBy("createdAt")), (qs) => {
+    state.polls = qs.docs.map((d) => ({ id: d.id, question: d.data().question, options: d.data().options || [], multi: !!d.data().multi, by: d.data().by }));
+    state.pollsLoaded = true;
+    // Don't wipe an "add option" box someone is typing in.
+    const typing = document.activeElement?.closest?.("#polls .addopt");
+    if (!typing) renderPolls();
+    else {
+      // Their new option just arrived: close the box and redraw.
+      const pid = typing.closest("[data-poll]")?.dataset.poll;
+      const val = typing.querySelector("input")?.value.trim().toLowerCase();
+      if (state.polls.find((p) => p.id === pid)?.options.some((o) => o.toLowerCase() === val)) renderPolls(true);
+    }
+  }, (err) => {
+    console.error(err);
+    $("#polls").innerHTML = `<p class="error">Couldn't load polls. Refresh to try again.</p>`;
+  });
+
   // ----- live updates -----
   renderAll();
   fs.onSnapshot(fs.collection(db, "events", id, "participants"), (qs) => {
-    state.people = new Map(qs.docs.map((d) => [d.id, { name: d.data().name, dates: d.data().dates || [] }]));
+    state.people = new Map(qs.docs.map((d) => [d.id, { name: d.data().name, dates: d.data().dates || [], votes: d.data().votes || {} }]));
     if (state.firstSnap) {
       state.firstSnap = false;
       // Only re-render if the remembered person no longer exists; otherwise keep any name being typed.
@@ -672,6 +895,7 @@ async function renderEvent(id) {
       const me = state.people.get(state.meId);
       state.meName = me.name;
       state.mine = new Set(me.dates);
+      state.myVotes = { ...me.votes };
       state.mineLoaded = true;
       renderMe();
     }

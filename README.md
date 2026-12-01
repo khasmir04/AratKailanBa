@@ -5,8 +5,9 @@ A simple, free "when is everyone free?" planner. Create an event with a date ran
 - Static site hosted on **GitHub Pages**, deployed by [`.github/workflows/pages.yml`](.github/workflows/pages.yml) on every push to `main`. Asset URLs are stamped with the commit (`?v=abc1234`) so browsers never load a stale stylesheet or script.
 - Data stored in **Firebase Cloud Firestore** (free Spark plan, no credit card, no sleeping or pausing)
 - No accounts: people just type their name
+- **Polls** for everything else (where to eat, what to do, who brings what): single or multiple choice, anyone can vote or add options, results update live. Votes are stored in each person's record, so they share that person's color.
 - **Invite friends**: a ready-to-send, editable message with one-tap Copy and WhatsApp, Messenger, Viber, Telegram, SMS, Email, or the device share menu
-- Light and dark themes, following the system by default (switch with the header icon)
+- Light and dark themes, following the system by default (System / Light / Dark pill in the header)
 - Events and their picks **expire 30 days after the last date**. Old links show an "expired" message, and a free daily GitHub Action deletes the data.
 
 ## Firebase setup (one time, about 5 minutes)

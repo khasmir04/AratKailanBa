@@ -31,17 +31,53 @@ service cloud.firestore {
         // Deletes only happen through expiry cleanup (TTL or the admin cleanup job).
         allow delete: if false;
       }
+
+      // Polls ("Where should we eat?"). Anyone with the link can create one or add options.
+      // Options are append-only, so the option numbers that votes point to never shift.
+      match /polls/{pollId} {
+        allow read: if true;
+        allow create: if validPoll(get(/databases/$(db)/documents/events/$(eventId)));
+        allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['options'])
+          && request.resource.data.options is list
+          && request.resource.data.options.size() > resource.data.options.size()
+          && request.resource.data.options.size() <= 20
+          && request.resource.data.options[0:resource.data.options.size()] == resource.data.options
+          && resource.data.expireAt > request.time;
+        allow delete: if false;
+      }
+    }
+
+    function validPoll(ev) {
+      let d = request.resource.data;
+      let evExpire = ev.data.get('expireAt', null);
+      return d.keys().hasOnly(['question', 'options', 'multi', 'by', 'createdAt', 'expireAt'])
+        && d.keys().hasAll(['question', 'options', 'multi', 'createdAt', 'expireAt'])
+        && d.question is string
+        && d.question.size() > 0
+        && d.question.size() <= 120
+        && d.options is list
+        && d.options.size() >= 2
+        && d.options.size() <= 20
+        && d.multi is bool
+        && (!('by' in d) || (d.by is string && d.by.size() > 0 && d.by.size() <= 40))
+        && d.createdAt == request.time
+        // Same expiry as the event (so the cleanup job removes it too), and the event is still open.
+        && evExpire != null
+        && d.expireAt == evExpire
+        && evExpire > request.time;
     }
 
     function validParticipant(ev) {
       let d = request.resource.data;
       let evExpire = ev.data.get('expireAt', null);
-      return d.keys().hasOnly(['name', 'dates', 'updatedAt', 'expireAt'])
+      return d.keys().hasOnly(['name', 'dates', 'votes', 'updatedAt', 'expireAt'])
         && d.name is string
         && d.name.size() > 0
         && d.name.size() <= 40
         && d.dates is list
         && d.dates.size() <= 400
+        // Poll votes: { pollId: [option numbers] }
+        && (!('votes' in d) || (d.votes is map && d.votes.size() <= 50))
         && (
           // Older events without expiry: no expireAt on picks either.
           (evExpire == null && !('expireAt' in d))

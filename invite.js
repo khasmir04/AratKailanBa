@@ -57,8 +57,11 @@ function rangeText(start, end) {
   return `${a} – ${fromISO(end).toLocaleDateString(L, full)}`;
 }
 
-export function buildMessage({ title, note, host, start, end, link }) {
+export function buildMessage({ title, note, host, start, end, link, polls = [] }) {
   const one = start === end;
+  const pollLine = !polls.length ? null
+    : polls.length === 1 ? `\n🗳️ Poll: ${polls[0]}`
+    : `\n🗳️ Polls:\n${polls.slice(0, 5).map((q) => `• ${q}`).join("\n")}${polls.length > 5 ? `\n• …and ${polls.length - 5} more` : ""}`;
   return [
     `${emojiFor(title)} ${title}`,
     "",
@@ -66,8 +69,11 @@ export function buildMessage({ title, note, host, start, end, link }) {
     note ? `\n📝 ${note}` : null,
     "",
     `📆 ${one ? "Date" : "Dates"}: ${rangeText(start, end)}`,
+    pollLine,
     "",
-    "👉 Tap the link, add your name, and mark all the days you're free:",
+    polls.length
+      ? "👉 Tap the link, add your name, mark all the days you're free, and vote:"
+      : "👉 Tap the link, add your name, and mark all the days you're free:",
     link,
     "",
     one ? "Hope to see you there! ❤️" : "We'll choose the day when the most people (hopefully everyone!) are free. ❤️",
