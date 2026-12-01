@@ -3,7 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#fbf7f2">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#fbf7f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14110e" media="(prefers-color-scheme: dark)">
+  <script>
+    // Apply a saved Light/Dark choice before the page draws (no flash). No choice = follow the system.
+    try {
+      var t = localStorage.getItem("akb:theme");
+      if (t === "light" || t === "dark") {
+        document.documentElement.dataset.theme = t;
+        var bar = t === "dark" ? "#14110e" : "#fbf7f2";
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.content = bar; });
+      }
+    } catch (e) {}
+  </script>
   <meta name="apple-mobile-web-app-title" content="Arat! Kailan Ba?">
   <meta name="format-detection" content="telephone=no">
   <title>Arat! Kailan Ba? · Find a day everyone's free</title>
@@ -14,7 +27,19 @@
 <body>
   <header class="top">
     <a href="./" class="brand">📅 Arat! Kailan Ba?</a>
-    <a href="./" class="btn ghost small" id="newBtn">+ New event</a>
+    <div class="top-actions">
+      <div class="theme">
+        <button class="iconbtn" id="themeBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="themeMenu" title="Theme">
+          <span id="themeIcon" aria-hidden="true"></span><span class="sr-only" id="themeLabel">Theme</span>
+        </button>
+        <div class="tmenu" id="themeMenu" role="menu" aria-label="Theme" hidden>
+          <button role="menuitemradio" data-theme-choice="system"><span data-icon="system"></span>System</button>
+          <button role="menuitemradio" data-theme-choice="light"><span data-icon="light"></span>Light</button>
+          <button role="menuitemradio" data-theme-choice="dark"><span data-icon="dark"></span>Dark</button>
+        </div>
+      </div>
+      <a href="./" class="btn ghost small" id="newBtn">+ New <span class="hide-xs">event</span></a>
+    </div>
   </header>
   <main id="app"><p class="muted center">Loading…</p></main>
   <footer class="foot muted small">Pick the days you're free. Share the link. Find the day that works.</footer>

@@ -5,6 +5,7 @@ A simple, free "when is everyone free?" planner. Create an event with a date ran
 - Static site hosted on **GitHub Pages**
 - Data stored in **Firebase Cloud Firestore** (free Spark plan, no credit card, no sleeping or pausing)
 - No accounts: people just type their name
+- Light and dark themes, following the system by default (switch with the header icon)
 - Events and their picks **expire 30 days after the last date**. Old links show an "expired" message, and a free daily GitHub Action deletes the data.
 
 ## Firebase setup (one time, about 5 minutes)

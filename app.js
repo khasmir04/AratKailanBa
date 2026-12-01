@@ -4,11 +4,8 @@ const FB = "https://www.gstatic.com/firebasejs/12.6.0/";
 const MAX_AHEAD_DAYS = 365; // how far ahead an event can start (the range itself can then run up to 1 year)
 const EXPIRE_DAYS = 30;     // events and picks are deleted this many days after the last date
 
-// Distinct colors for participants (all readable on a white background).
-const PALETTE = [
-  "#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#0fa3b1",
-  "#f032e6", "#9a6324", "#469990", "#000075", "#808000", "#ff6f91",
-];
+// Participant colors live in style.css as --p0 … --p11 (with brighter versions for dark mode).
+const COLOR_COUNT = 12;
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $("#app");
@@ -51,8 +48,8 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 // A person's color is baked into their id ("c3-xxxx") when they join, so it never changes.
 const hash = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
-const colorIdx = (pid) => { const m = /^c(\d+)-/.exec(pid); return (m ? +m[1] : hash(pid)) % PALETTE.length; };
-const colorOf = (pid) => PALETTE[colorIdx(pid)];
+const colorIdx = (pid) => { const m = /^c(\d+)-/.exec(pid); return (m ? +m[1] : hash(pid)) % COLOR_COUNT; };
+const colorOf = (pid) => `var(--p${colorIdx(pid)})`;
 const dot = (pid) => `<i class="pdot" style="background:${colorOf(pid)}"></i>`;
 const nameChips = (people) => people.length
   ? people.map((p) => `<span class="mini">${dot(p.pid)}${esc(p.name)}</span>`).join("")
@@ -67,6 +64,54 @@ function monthGrid(year, month, cellFn) {
   for (let d = 1; d <= dim; d++) html += cellFn(toISO(new Date(year, month, d)), d);
   return `<div class="grid">${html}</div>`;
 }
+
+// ---------- theme (System / Light / Dark) ----------
+const ICONS = {
+  system: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+  light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+};
+const THEME_KEY = "akb:theme";
+const themeBtn = $("#themeBtn"), themeMenu = $("#themeMenu");
+const getTheme = () => { try { return localStorage.getItem(THEME_KEY) || "system"; } catch { return "system"; } };
+function applyTheme(choice) {
+  const root = document.documentElement;
+  if (choice === "light" || choice === "dark") root.dataset.theme = choice;
+  else delete root.dataset.theme;
+  try { choice === "system" ? localStorage.removeItem(THEME_KEY) : localStorage.setItem(THEME_KEY, choice); } catch {}
+  // Browser/status bar color: fixed for an explicit choice, per-system otherwise.
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  metas.forEach((m) => (m.content = choice === "dark" ? "#14110e" : choice === "light" ? "#fbf7f2" : m.media.includes("dark") ? "#14110e" : "#fbf7f2"));
+  $("#themeIcon").innerHTML = ICONS[choice];
+  $("#themeLabel").textContent = `Theme: ${choice[0].toUpperCase() + choice.slice(1)}`;
+  themeBtn.title = $("#themeLabel").textContent;
+  themeMenu.querySelectorAll("[data-theme-choice]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.themeChoice === choice)));
+}
+const openMenu = (open) => {
+  themeMenu.hidden = !open;
+  themeBtn.setAttribute("aria-expanded", String(open));
+  if (open) themeMenu.querySelector('[aria-checked="true"]')?.focus();
+};
+themeMenu.querySelectorAll("[data-icon]").forEach((el) => (el.innerHTML = ICONS[el.dataset.icon]));
+themeBtn.addEventListener("click", (e) => { e.stopPropagation(); openMenu(themeMenu.hidden); });
+themeMenu.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-theme-choice]");
+  if (!b) return;
+  applyTheme(b.dataset.themeChoice);
+  openMenu(false);
+  themeBtn.focus();
+});
+themeMenu.addEventListener("keydown", (e) => {
+  const items = [...themeMenu.querySelectorAll("button")];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+  }
+});
+document.addEventListener("click", (e) => { if (!themeMenu.hidden && !e.target.closest(".theme")) openMenu(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !themeMenu.hidden) { openMenu(false); themeBtn.focus(); } });
+applyTheme(getTheme());
 
 // ---------- boot ----------
 const configured = firebaseConfig?.apiKey && !firebaseConfig.apiKey.startsWith("PASTE") && firebaseConfig.projectId;
@@ -347,8 +392,8 @@ async function renderEvent(id) {
         } else {
           // Give the newcomer the first color nobody in this event has yet.
           const used = new Set([...state.people.keys()].map(colorIdx));
-          let idx = PALETTE.findIndex((_, i) => !used.has(i));
-          if (idx < 0) idx = state.people.size % PALETTE.length;
+          let idx = [...Array(COLOR_COUNT).keys()].find((i) => !used.has(i));
+          if (idx === undefined) idx = state.people.size % COLOR_COUNT;
           state.meId = `c${idx}-${randId(10)}`;
           state.meName = name;
           state.mine = new Set();
@@ -451,7 +496,7 @@ async function renderEvent(id) {
           state.selected === iso && "sel", state.anchor === iso && "anchor"].filter(Boolean).join(" ");
         const dots = free.slice(0, 8).map((p) => `<i style="background:${colorOf(p.pid)}"></i>`).join("")
           + (c > 8 ? `<em>+${c - 8}</em>` : "");
-        return `<button class="${cls}" style="background:rgba(226,87,43,${(heat * 0.32).toFixed(3)})" data-d="${iso}"
+        return `<button class="${cls}" style="--heat:${heat.toFixed(3)}" data-d="${iso}"
           aria-pressed="${state.mine.has(iso)}" ${past ? 'aria-disabled="true"' : ""}
           aria-label="${fmt(iso, LONG)}, ${c} of ${total} free${past ? ", past" : ""}">
           <span class="num">${d}</span><span class="dots">${dots}</span></button>`;
