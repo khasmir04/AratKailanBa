@@ -126,9 +126,16 @@ async function renderEvent(id) {
     mineLoaded: false,
     selected: null,
     firstSnap: true,
+    mode: "day",                // "day" = tap/drag single days, "range" = tap first + last day
+    anchor: null,               // first day of a range in range mode
+    drag: null,                 // { action: "add" | "remove" } while mouse-dragging
+  };
+  const rangeDates = (a, b) => {
+    const [i, j] = [dates.indexOf(a), dates.indexOf(b)].sort((x, y) => x - y);
+    return dates.slice(i, j + 1);
   };
 
-  document.title = `${ev.title} · Arat Kailan Ba?`;
+  document.title = `${ev.title} · Arat! Kailan Ba?`;
   app.innerHTML = `
     <section class="card">
       <h2>${esc(ev.title)}</h2>
@@ -178,7 +185,9 @@ async function renderEvent(id) {
   };
 
   let saveTimer;
-  const setStatus = (t) => { const s = $("#status"); if (s) s.textContent = t; };
+  let saveState = "";
+  const statusText = () => `${state.mine.size} day${state.mine.size === 1 ? "" : "s"} picked${saveState ? ` · ${saveState}` : ""}`;
+  const setStatus = (t) => { saveState = t; const s = $("#status"); if (s) s.textContent = statusText(); };
   const save = () => {
     clearTimeout(saveTimer);
     setStatus("Saving…");
@@ -233,10 +242,29 @@ async function renderEvent(id) {
       el.innerHTML = `
         <div class="cal-head">
           <h3>Hi, ${esc(state.meName)}! 👋</h3>
-          <span class="status" id="status">${state.mine.size} day${state.mine.size === 1 ? "" : "s"} picked</span>
+          <span class="status" id="status">${statusText()}</span>
         </div>
-        <p class="muted small" style="margin:0">Tap the days you're free. Changes save automatically.
+        <div class="tools">
+          <div class="seg" role="group" aria-label="Picking mode">
+            <button class="${state.mode === "day" ? "on" : ""}" data-mode="day" aria-pressed="${state.mode === "day"}">One day</button>
+            <button class="${state.mode === "range" ? "on" : ""}" data-mode="range" aria-pressed="${state.mode === "range"}">Range</button>
+          </div>
+          <button class="btn small ghost" id="clearMine" ${state.mine.size ? "" : "disabled"}>Clear my days</button>
+        </div>
+        <p class="muted small" style="margin:0">Changes save automatically.
           <button class="linkbtn" id="notMe">Not ${esc(state.meName)}?</button></p>`;
+      el.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => {
+        state.mode = b.dataset.mode;
+        state.anchor = null;
+        renderAll();
+      }));
+      $("#clearMine").onclick = () => {
+        if (!confirm("Remove all the days you picked?")) return;
+        state.mine.clear();
+        state.anchor = null;
+        save();
+        renderAll();
+      };
       $("#notMe").onclick = () => {
         localStorage.removeItem(meKey);
         state.meId = null; state.meName = ""; state.mine = new Set(); state.mineLoaded = false;
@@ -261,7 +289,7 @@ async function renderEvent(id) {
         if (!inRange.has(iso)) { html += `<div class="day off" aria-hidden="true">${d}</div>`; continue; }
         const c = t.get(iso).length;
         const heat = total ? c / total : 0;
-        const cls = ["day", state.mine.has(iso) && "mine", c && c === max && "top", heat > 0.55 && "hot", state.selected === iso && "sel"].filter(Boolean).join(" ");
+        const cls = ["day", state.mine.has(iso) && "mine", c && c === max && "top", heat > 0.55 && "hot", state.selected === iso && "sel", state.anchor === iso && "anchor"].filter(Boolean).join(" ");
         html += `<button class="${cls}" style="--heat:${heat.toFixed(3)}" data-d="${iso}"
           aria-pressed="${state.mine.has(iso)}" aria-label="${fmt(iso, LONG)}, ${c} of ${total} free">
           ${d}${c ? `<span class="n">${c}/${total}</span>` : ""}</button>`;
@@ -269,7 +297,11 @@ async function renderEvent(id) {
       html += `</div></div>`;
     }
     $("#cal").innerHTML = html;
-    $("#hint").textContent = state.meId ? "Tap a day to mark or unmark yourself as free." : "Add your name above to start picking. Tap any day to see who's free.";
+    $("#hint").textContent = !state.meId
+      ? "Add your name above to start picking. Tap any day to see who's free."
+      : state.mode === "range"
+        ? (state.anchor ? `Now tap the last day of the range (starting ${fmt(state.anchor)}).` : "Tap the first day of the range, then the last day. Tap a range you already picked to unmark it.")
+        : "Tap a day to mark or unmark it. On a computer you can also click and drag across days.";
   };
 
   const renderDetail = (t) => {
@@ -314,19 +346,62 @@ async function renderEvent(id) {
     renderBest(t);
     renderPeople();
     const s = $("#status");
-    if (s && !/Sav|Couldn/.test(s.textContent)) s.textContent = `${state.mine.size} day${state.mine.size === 1 ? "" : "s"} picked`;
+    if (s) s.textContent = statusText();
   }
+
+  const canEdit = () => state.meId && state.mineLoaded;
+  let suppressClick = false;
 
   $("#cal").addEventListener("click", (e) => {
     const b = e.target.closest("button.day");
     if (!b) return;
     const d = b.dataset.d;
     state.selected = d;
-    if (state.meId && state.mineLoaded) {
-      state.mine.has(d) ? state.mine.delete(d) : state.mine.add(d);
-      save();
+    if (suppressClick) { suppressClick = false; renderResults(); return; } // already handled by mouse drag
+    if (canEdit()) {
+      if (state.mode === "range") {
+        if (!state.anchor) {
+          state.anchor = d;
+        } else {
+          const span = rangeDates(state.anchor, d);
+          const allMine = span.every((x) => state.mine.has(x));
+          span.forEach((x) => (allMine ? state.mine.delete(x) : state.mine.add(x)));
+          state.anchor = null;
+          save();
+        }
+      } else {
+        state.mine.has(d) ? state.mine.delete(d) : state.mine.add(d);
+        save();
+      }
     }
-    renderResults();
+    renderAll();
+  });
+
+  // Mouse click-and-drag paints days in "One day" mode.
+  const paint = (b) => {
+    const d = b.dataset.d;
+    state.drag.action === "add" ? state.mine.add(d) : state.mine.delete(d);
+    b.classList.toggle("mine", state.drag.action === "add");
+  };
+  $("#cal").addEventListener("pointerdown", (e) => {
+    const b = e.target.closest("button.day");
+    if (!b || e.pointerType !== "mouse" || e.button !== 0 || state.mode !== "day" || !canEdit()) return;
+    e.preventDefault();
+    state.selected = b.dataset.d;
+    state.drag = { action: state.mine.has(b.dataset.d) ? "remove" : "add" };
+    paint(b);
+    suppressClick = true;
+  });
+  $("#cal").addEventListener("pointerover", (e) => {
+    const b = e.target.closest("button.day");
+    if (b && state.drag) paint(b);
+  });
+  window.addEventListener("pointerup", () => {
+    if (!state.drag) return;
+    state.drag = null;
+    save();
+    renderAll();
+    setTimeout(() => (suppressClick = false), 0); // in case the click lands outside a day
   });
 
   // ----- live updates -----
@@ -345,7 +420,7 @@ async function renderEvent(id) {
       state.mineLoaded = true;
       renderMe();
     }
-    renderResults();
+    if (!state.drag) renderResults();
   }, (err) => {
     console.error(err);
     $("#best").innerHTML = `<p class="error">Couldn't load responses. Refresh to try again.</p>`;

@@ -1,4 +1,4 @@
-# Arat Kailan Ba? 📅
+# Arat! Kailan Ba? 📅
 
 A simple, free "when is everyone free?" planner. Create an event with a date range, share the invite link, and everyone taps the days they're free. A heatmap and a "Best days" list show which day works for the most people, and it updates live.
 
