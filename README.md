@@ -2,7 +2,7 @@
 
 A simple, free "when is everyone free?" planner. Create an event with a date range (up to 1 year), share the invite link, and everyone taps the days they're free. A heatmap and a "Best days" list show which day works for the most people, and it updates live.
 
-- Static site hosted on **GitHub Pages**
+- Static site hosted on **GitHub Pages**, deployed by [`.github/workflows/pages.yml`](.github/workflows/pages.yml) on every push to `main`. Asset URLs are stamped with the commit (`?v=abc1234`) so browsers never load a stale stylesheet or script.
 - Data stored in **Firebase Cloud Firestore** (free Spark plan, no credit card, no sleeping or pausing)
 - No accounts: people just type their name
 - Light and dark themes, following the system by default (switch with the header icon)

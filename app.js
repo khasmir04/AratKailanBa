@@ -1,5 +1,5 @@
-import { firebaseConfig } from "./config.js";
-import { icon } from "./icons.js";
+import { firebaseConfig } from "./config.js?v=__V__";
+import { icon } from "./icons.js?v=__V__";
 
 const FB = "https://www.gstatic.com/firebasejs/12.6.0/";
 const MAX_AHEAD_DAYS = 365; // how far ahead an event can start (the range itself can then run up to 1 year)
