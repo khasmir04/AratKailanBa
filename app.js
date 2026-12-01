@@ -1,5 +1,6 @@
 import { firebaseConfig } from "./config.js?v=__V__";
 import { icon } from "./icons.js?v=__V__";
+import { openInvite, toast, copyText } from "./invite.js?v=__V__";
 
 const FB = "https://www.gstatic.com/firebasejs/12.6.0/";
 const MAX_AHEAD_DAYS = 365; // how far ahead an event can start (the range itself can then run up to 1 year)
@@ -147,6 +148,9 @@ function renderCreate() {
         <input name="title" maxlength="80" required placeholder="e.g. Barkada dinner" autocomplete="off" enterkeyhint="next"></label>
       <label>Notes <span class="muted">(optional)</span>
         <textarea name="note" maxlength="300" rows="2" placeholder="Place, budget, anything else"></textarea></label>
+      <label>Your name <span class="muted">(optional)</span>
+        <input name="host" maxlength="40" placeholder="e.g. Jullie" autocomplete="given-name" enterkeyhint="next">
+        <span class="muted small hint">Shown in the invite ("Jullie is planning…") and adds you to the event.</span></label>
       <div class="field">
         <span class="flabel">Which days could work?</span>
         <p class="muted small" id="rangeHint" aria-live="polite"></p>
@@ -214,6 +218,7 @@ function renderCreate() {
     const f = new FormData(e.target);
     const title = f.get("title").trim();
     const note = f.get("note").trim();
+    const host = f.get("host").trim().replace(/\s+/g, " ").slice(0, 40);
     err.hidden = true;
     if (!title) { showErr(err, "Give your event a name."); return $("input[name=title]").focus(); }
     if (!st.start) return showErr(err, "Tap the days that could work on the calendar.");
@@ -225,12 +230,21 @@ function renderCreate() {
     btn.textContent = "Creating…";
     try {
       const id = randId();
+      const expireAt = fs.Timestamp.fromDate(expiryFor(end)); // used by the daily cleanup
       await fs.setDoc(fs.doc(db, "events", id), {
-        title, note, start, end,
+        title, note, start, end, ...(host ? { host } : {}),
         createdAt: fs.serverTimestamp(),
-        expireAt: fs.Timestamp.fromDate(expiryFor(end)), // Firestore TTL field
+        expireAt,
       });
-      location.href = `?e=${id}`;
+      if (host) {
+        // Add the organizer as the first person (first color), so they can start picking right away.
+        const pid = `c0-${randId(10)}`;
+        try {
+          await fs.setDoc(fs.doc(db, "events", id, "participants", pid), { name: host, dates: [], updatedAt: fs.serverTimestamp(), expireAt });
+          localStorage.setItem(`akb:me:${id}`, pid);
+        } catch (x) { console.warn("Couldn't add organizer", x); }
+      }
+      location.href = `?e=${id}&new=1`;
     } catch (x) {
       console.error(x);
       showErr(err, "Couldn't create the event. Check your connection and try again.");
@@ -302,14 +316,15 @@ async function renderEvent(id) {
   app.innerHTML = `
     <section class="card">
       <h2>${esc(ev.title)}</h2>
+      ${ev.host ? `<p class="planner">${icon("user")}Planned by <strong>${esc(ev.host)}</strong></p>` : ""}
       ${ev.note ? `<p class="note">${esc(ev.note)}</p>` : ""}
       <p class="muted small">Picking between ${fmt(ev.start, LONG)} and ${fmt(ev.end, LONG)}<br>
         This link and all picks expire on ${expires.toLocaleDateString(undefined, LONG)}.</p>
       <div class="share">
         <input id="link" readonly value="${esc(link)}" aria-label="Invite link">
-        <button class="btn primary" id="copy">${icon("copy")}<span>Copy invite link</span></button>
-        ${navigator.share ? `<button class="btn" id="shareBtn">${icon("share")}<span>Share</span></button>` : ""}
+        <button class="btn sq" id="copy" aria-label="Copy link" title="Copy link">${icon("copy")}</button>
       </div>
+      <button class="btn primary block invite" id="inviteBtn">${icon("userPlus")}<span>Invite friends</span></button>
     </section>
     <section class="card" id="me"></section>
     <section class="card">
@@ -325,16 +340,23 @@ async function renderEvent(id) {
     </section>
     <section class="card"><h3>${icon("star", "fill star")}Best days</h3><div id="best"></div></section>`;
 
+  const invite = () => openInvite({ title: ev.title, note: ev.note, host: ev.host, start: ev.start, end: ev.end, link });
+  $("#inviteBtn").onclick = invite;
+  $("#link").addEventListener("focus", (e) => e.target.select());
   $("#copy").onclick = async () => {
-    try { await navigator.clipboard.writeText(link); } catch { $("#link").select(); document.execCommand("copy"); }
     const btn = $("#copy");
-    btn.innerHTML = `${icon("check")}<span>Copied!</span>`;
+    if (!(await copyText(link))) return toast("Couldn't copy. Select the link and copy it manually.");
+    toast("Link copied");
+    btn.innerHTML = icon("check");
     btn.classList.add("done");
     clearTimeout(btn._t);
-    btn._t = setTimeout(() => { btn.innerHTML = `${icon("copy")}<span>Copy invite link</span>`; btn.classList.remove("done"); }, 1800);
+    btn._t = setTimeout(() => { btn.innerHTML = icon("copy"); btn.classList.remove("done"); }, 1800);
   };
-  $("#shareBtn")?.addEventListener("click", () =>
-    navigator.share({ title: ev.title, text: `When are you free for "${ev.title}"? Pick your days:`, url: link }).catch(() => {}));
+  // Just created: open the invite panel once, then drop ?new=1 from the URL.
+  if (new URLSearchParams(location.search).has("new")) {
+    history.replaceState(null, "", `?e=${id}`);
+    setTimeout(invite, 300);
+  }
 
   // ----- data -----
   const allPeople = () => {
@@ -422,7 +444,7 @@ async function renderEvent(id) {
             <button class="${state.mode === "day" ? "on" : ""}" data-mode="day" aria-pressed="${state.mode === "day"}">${icon("calendarCheck")}One day</button>
             <button class="${state.mode === "range" ? "on" : ""}" data-mode="range" aria-pressed="${state.mode === "range"}">${icon("calendarRange")}Range</button>
           </div>
-          <button class="btn small ghost" id="clearMine" ${state.mine.size ? "" : "disabled"}>${icon("eraser")}Clear<span class="hide-sm">&nbsp;my days</span></button>
+          <button class="btn small ghost" id="clearMine" ${state.mine.size ? "" : "disabled"}>${icon("eraser")}Clear<span class="hide-sm">my days</span></button>
         </div>
         <p class="muted small" style="margin:0">Changes save automatically.
           <button class="linkbtn" id="notMe">Not ${esc(state.meName)}?</button></p>`;

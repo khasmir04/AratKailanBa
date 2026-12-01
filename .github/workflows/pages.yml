@@ -30,11 +30,11 @@ jobs:
         run: |
           V="${GITHUB_SHA::7}"
           mkdir _site
-          cp index.html style.css app.js icons.js config.js .nojekyll _site/
+          cp index.html style.css app.js icons.js invite.js config.js .nojekyll _site/
           mkdir _site/assets
           cp assets/*.png assets/site.webmanifest _site/assets/   # not assets/src (image sources)
-          sed -i "s/__V__/$V/g" _site/index.html _site/app.js
-          grep -c "?v=$V" _site/index.html _site/app.js
+          sed -i "s/__V__/$V/g" _site/index.html _site/app.js _site/invite.js
+          grep -c "?v=$V" _site/index.html _site/app.js _site/invite.js
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

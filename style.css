@@ -78,6 +78,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; }
 body {
   min-height: 100vh;
@@ -277,3 +278,51 @@ h3 .ic.star { color: var(--star); }
   .logo { width: 26px; height: 26px; }
   .seg button { padding: 8px 12px; }
 }
+
+/* ---------- invite ---------- */
+.planner { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--muted); font-size: .95rem; }
+.planner strong { color: var(--ink); }
+.btn.sq { width: 48px; min-width: 48px; padding: 0; flex: none; }
+.btn.sq .ic { width: 20px; height: 20px; }
+.btn.invite { margin-top: 10px; font-size: 1.02rem; }
+label .hint { display: block; font-weight: 400; margin-top: 6px; }
+@media (max-width: 520px) { .share { flex-wrap: nowrap; } .share input { flex-basis: auto; } .share .btn.sq { flex: none; } }
+
+dialog.sheet {
+  width: min(560px, 100%); max-width: 100%; max-height: min(92dvh, 900px); padding: 0; border: 1px solid var(--line);
+  border-radius: 20px; background: var(--card); color: var(--ink); box-shadow: var(--shadow-lg); overflow: auto;
+}
+dialog.sheet::backdrop { background: rgba(10, 8, 6, .5); }
+.sheet-body { padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; }
+.sheet-head h3 { margin: 0; }
+.sheet-head .close { width: 40px; height: 40px; border: 0; background: none; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; }
+.sheet-head .close .ic { width: 22px; height: 22px; }
+.sheet-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.seg.mini button { min-height: 34px; padding: 6px 14px; font-size: .9rem; }
+#inviteMsg { margin: 0; font-size: 15px; line-height: 1.45; min-height: 220px; background: var(--bg); }
+.sheet-actions { display: flex; gap: 8px; }
+.sheet-actions .btn { flex: 1; }
+.sheet-label { margin: 2px 0 -4px; }
+.targets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.target { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 2px; border-radius: 12px; color: var(--ink); text-decoration: none; font-size: .78rem; font-weight: 600; }
+.tic { width: 48px; height: 48px; border-radius: 50%; background: var(--b); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.tic .ic { width: 24px; height: 24px; }
+.target:focus-visible { outline: 2px solid var(--accent); }
+.linkbtn.small { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; align-self: center; }
+@media (hover: hover) { .target:hover { background: var(--bg); } .sheet-head .close:hover { background: var(--bg); } }
+@media (max-width: 600px) {
+  /* bottom sheet on phones */
+  dialog.sheet { margin: auto 0 0; width: 100%; border-radius: 20px 20px 0 0; border-bottom: 0; max-height: 90dvh; }
+  .targets { grid-template-columns: repeat(3, 1fr); row-gap: 10px; }
+  #inviteMsg { min-height: 190px; }
+}
+
+.toast {
+  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 1000;
+  transform: translate(-50%, 20px); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+  max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 12px; background: var(--ink); color: var(--on-ink);
+  font-size: .92rem; font-weight: 600; box-shadow: var(--shadow-lg); text-align: center;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }

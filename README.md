@@ -5,6 +5,7 @@ A simple, free "when is everyone free?" planner. Create an event with a date ran
 - Static site hosted on **GitHub Pages**, deployed by [`.github/workflows/pages.yml`](.github/workflows/pages.yml) on every push to `main`. Asset URLs are stamped with the commit (`?v=abc1234`) so browsers never load a stale stylesheet or script.
 - Data stored in **Firebase Cloud Firestore** (free Spark plan, no credit card, no sleeping or pausing)
 - No accounts: people just type their name
+- **Invite friends**: a ready-to-send message (English or Taglish, editable) with one-tap Copy and WhatsApp, Messenger, Viber, Telegram, SMS, Email, or the device share menu
 - Light and dark themes, following the system by default (switch with the header icon)
 - Events and their picks **expire 30 days after the last date**. Old links show an "expired" message, and a free daily GitHub Action deletes the data.
 
@@ -59,6 +60,7 @@ npx serve .
 | `app.js` | Create event, event page, live availability |
 | `style.css` | Styles |
 | `assets/` | Link-preview image (`og.png`, 1200×630), app icons, web manifest. Sources in `assets/src/og.html` |
+| `invite.js` | Invite panel: message builder, copy, share targets, toast |
 | `icons.js` | Inline SVG icons from [Lucide](https://lucide.dev) (ISC License) |
 | `config.js` | Your Firebase web config |
 | `firestore.rules` | Firestore security rules (`firebase deploy --only firestore:rules`) |
