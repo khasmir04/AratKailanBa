@@ -410,8 +410,8 @@ async function renderEvent(id) {
     state.people = new Map(qs.docs.map((d) => [d.id, { name: d.data().name, dates: d.data().dates || [] }]));
     if (state.firstSnap) {
       state.firstSnap = false;
-      if (state.meId && !state.people.has(state.meId)) { localStorage.removeItem(meKey); state.meId = null; }
-      renderMe();
+      // Only re-render if the remembered person no longer exists; otherwise keep any name being typed.
+      if (state.meId && !state.people.has(state.meId)) { localStorage.removeItem(meKey); state.meId = null; renderMe(); }
     }
     if (state.meId && !state.mineLoaded && state.people.has(state.meId)) {
       const me = state.people.get(state.meId);
