@@ -1,10 +1,9 @@
-// "Invite friends" panel: a ready-to-send message (English or Taglish), copy, and share targets.
+// "Invite friends" panel: a ready-to-send message, copy, and share targets.
 import { icon } from "./icons.js?v=__V__";
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fromISO = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
-const LANG_KEY = "akb:lang";
 
 // ---------- toast ----------
 let toastEl, toastTimer;
@@ -58,38 +57,21 @@ function rangeText(start, end) {
   return `${a} – ${fromISO(end).toLocaleDateString(L, full)}`;
 }
 
-export function buildMessage({ title, note, host, start, end, link }, lang = "en") {
-  const em = emojiFor(title);
-  const range = rangeText(start, end);
+export function buildMessage({ title, note, host, start, end, link }) {
   const one = start === end;
-  const lines = lang === "tl"
-    ? [
-        `${em} ${title}`,
-        "",
-        `${host ? `Nag-aaya si ${host}!` : "Nag-aaya ako!"} ${one ? "Pwede ka ba sa araw na 'to?" : "Hanap tayo ng araw na free ang lahat."} 🗓️`,
-        note ? `\n📝 ${note}` : null,
-        "",
-        `📆 ${one ? "Petsa" : "Pagpipilian"}: ${range}`,
-        "",
-        `👉 I-tap ang link, ilagay ang pangalan mo, at i-mark lahat ng araw na free ka:`,
-        link,
-        "",
-        one ? "Kita-kits! ❤️" : "Pipiliin natin ang araw na pinakamaraming free (sana lahat!) ❤️",
-      ]
-    : [
-        `${em} ${title}`,
-        "",
-        `${host ? `${host} is planning a get-together and wants` : "I'm planning a get-together and want"} ${one ? "to know if you can make it!" : "to find a day that works for everyone!"} 🗓️`,
-        note ? `\n📝 ${note}` : null,
-        "",
-        `📆 ${one ? "Date" : "Dates"}: ${range}`,
-        "",
-        `👉 Tap the link, add your name, and mark all the days you're free:`,
-        link,
-        "",
-        one ? "Hope to see you there! ❤️" : "We'll choose the day when the most people (hopefully everyone!) are free. ❤️",
-      ];
-  return lines.filter((l) => l !== null).join("\n");
+  return [
+    `${emojiFor(title)} ${title}`,
+    "",
+    `${host ? `${host} is planning a get-together and wants` : "I'm planning a get-together and want"} ${one ? "to know if you can make it!" : "to find a day that works for everyone!"} 🗓️`,
+    note ? `\n📝 ${note}` : null,
+    "",
+    `📆 ${one ? "Date" : "Dates"}: ${rangeText(start, end)}`,
+    "",
+    "👉 Tap the link, add your name, and mark all the days you're free:",
+    link,
+    "",
+    one ? "Hope to see you there! ❤️" : "We'll choose the day when the most people (hopefully everyone!) are free. ❤️",
+  ].filter((l) => l !== null).join("\n");
 }
 
 // ---------- panel ----------
@@ -108,7 +90,6 @@ const TARGETS = [
 
 let dlg;
 export function openInvite(ev) {
-  const lang = (() => { try { return localStorage.getItem(LANG_KEY) || "en"; } catch { return "en"; } })();
   dlg?.remove();
   dlg = document.createElement("dialog");
   dlg.className = "sheet";
@@ -119,9 +100,7 @@ export function openInvite(ev) {
       <button class="close" data-close aria-label="Close">${icon("x")}</button>
     </div>
     <div class="sheet-row">
-      <div class="seg mini" role="group" aria-label="Message language">
-        <button data-lang="en">English</button><button data-lang="tl">Taglish</button>
-      </div>
+      <span class="muted small">Edit the message if you like, then send it.</span>
       <button class="linkbtn small" id="resetMsg" hidden>${icon("rotateCcw")}Reset</button>
     </div>
     <textarea id="inviteMsg" rows="11" aria-label="Invite message (you can edit it)" spellcheck="true"></textarea>
@@ -138,14 +117,7 @@ export function openInvite(ev) {
   document.body.append(dlg);
 
   const ta = $("#inviteMsg", dlg);
-  let generated = "";
-  const setLang = (l) => {
-    try { localStorage.setItem(LANG_KEY, l); } catch {}
-    dlg.querySelectorAll("[data-lang]").forEach((b) => { b.classList.toggle("on", b.dataset.lang === l); b.setAttribute("aria-pressed", String(b.dataset.lang === l)); });
-    generated = buildMessage(ev, l);
-    ta.value = generated;
-    sync();
-  };
+  const generated = buildMessage(ev);
   const sync = () => {
     $("#resetMsg", dlg).hidden = ta.value === generated;
     dlg.querySelectorAll("[data-t]").forEach((a) => {
@@ -154,10 +126,6 @@ export function openInvite(ev) {
     });
   };
   ta.addEventListener("input", sync);
-  dlg.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => {
-    if (ta.value !== generated && !confirm("Switching language replaces your edits. Continue?")) return;
-    setLang(b.dataset.lang);
-  }));
   $("#resetMsg", dlg).onclick = () => { ta.value = generated; sync(); };
 
   const copyBtn = $("#copyMsg", dlg);
@@ -188,7 +156,8 @@ export function openInvite(ev) {
   dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); }); // tap outside
   dlg.addEventListener("close", () => { dlg.remove(); dlg = null; });
 
-  setLang(lang === "tl" ? "tl" : "en");
+  ta.value = generated;
+  sync();
   dlg.showModal();
   copyBtn.focus();
 }
