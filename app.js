@@ -1,4 +1,5 @@
 import { firebaseConfig } from "./config.js";
+import { icon } from "./icons.js";
 
 const FB = "https://www.gstatic.com/firebasejs/12.6.0/";
 const MAX_AHEAD_DAYS = 365; // how far ahead an event can start (the range itself can then run up to 1 year)
@@ -66,11 +67,7 @@ function monthGrid(year, month, cellFn) {
 }
 
 // ---------- theme (System / Light / Dark) ----------
-const ICONS = {
-  system: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
-  light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
-  dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
-};
+const ICONS = { system: icon("monitor"), light: icon("sun"), dark: icon("moon") };
 const THEME_KEY = "akb:theme";
 const themeBtn = $("#themeBtn"), themeMenu = $("#themeMenu");
 const getTheme = () => { try { return localStorage.getItem(THEME_KEY) || "system"; } catch { return "system"; } };
@@ -129,7 +126,7 @@ if (!configured) {
     eventId ? renderEvent(eventId) : renderCreate();
   } catch (e) {
     console.error(e);
-    app.innerHTML = `<section class="card"><h2>Couldn't load</h2><p class="muted">Check your internet connection and refresh.</p></section>`;
+    app.innerHTML = `<section class="card state">${icon("wifiOff", "big")}<h2>Couldn't load</h2><p class="muted">Check your internet connection and refresh.</p></section>`;
   }
 }
 
@@ -171,9 +168,9 @@ function renderCreate() {
     if (st.view > maxMonth) st.view = maxMonth;
     $("#picker").innerHTML = `
       <div class="pnav">
-        <button type="button" class="navbtn" data-nav="-1" ${st.view > minMonth ? "" : "disabled"} aria-label="Previous month">‹</button>
+        <button type="button" class="navbtn" data-nav="-1" ${st.view > minMonth ? "" : "disabled"} aria-label="Previous month">${icon("chevronLeft")}</button>
         <strong>${monthLabel(st.view)}</strong>
-        <button type="button" class="navbtn" data-nav="1" ${st.view < maxMonth ? "" : "disabled"} aria-label="Next month">›</button>
+        <button type="button" class="navbtn" data-nav="1" ${st.view < maxMonth ? "" : "disabled"} aria-label="Next month">${icon("chevronRight")}</button>
       </div>
       ${monthGrid(y, m, (iso, d) => {
         const inR = lo && iso >= lo && iso <= hi;
@@ -184,7 +181,7 @@ function renderCreate() {
     $("#rangeHint").textContent = !lo
       ? "Tap the first day that could work, then the last day. Past days can't be picked."
       : !st.end
-        ? `Starts ${fmt(lo)}. Now tap the last day (up to 1 year later; use › to change month), or leave it as a one-day event.`
+        ? `Starts ${fmt(lo)}. Now tap the last day (up to 1 year later; use the arrows to change month), or leave it as a one-day event.`
         : `${fmt(lo, lo.slice(0, 4) === hi.slice(0, 4) ? SHORT : LONG)} – ${fmt(hi, LONG)} · ${plural(daysBetween(lo, hi) + 1, "day")}. Tap any day to start over.`;
   };
 
@@ -246,10 +243,17 @@ function renderCreate() {
 // ---------- event ----------
 async function renderEvent(id) {
   let snap;
-  try { snap = await fs.getDoc(fs.doc(db, "events", id)); } catch (x) { console.error(x); }
-  if (!snap || !snap.exists()) {
-    app.innerHTML = `<section class="card"><h2>Event not found</h2>
-      <p class="muted">The link may be wrong or incomplete, or the event expired. Events are removed ${EXPIRE_DAYS} days after their last date.</p><a class="btn primary" href="./">Create a new event</a></section>`;
+  try { snap = await fs.getDoc(fs.doc(db, "events", id)); } catch (x) {
+    console.error(x);
+    app.innerHTML = `<section class="card state">${icon("wifiOff", "big")}<h2>Couldn't load this event</h2>
+      <p class="muted">Check your internet connection, then try again.</p>
+      <button class="btn primary" onclick="location.reload()">Try again</button></section>`;
+    return;
+  }
+  if (!snap.exists()) {
+    app.innerHTML = `<section class="card state">${icon("linkOff", "big")}<h2>Event not found</h2>
+      <p class="muted">The link may be wrong or incomplete, or the event expired. Events are removed ${EXPIRE_DAYS} days after their last date.</p>
+      <a class="btn primary" href="./">${icon("plus")}Create a new event</a></section>`;
     return;
   }
 
@@ -258,10 +262,10 @@ async function renderEvent(id) {
   const expires = ev.expireAt?.toDate?.() ?? expiryFor(ev.end);
   if (new Date() >= expires) {
     document.title = "Event expired · Arat! Kailan Ba?";
-    app.innerHTML = `<section class="card"><h2>This event has expired ⌛</h2>
+    app.innerHTML = `<section class="card state">${icon("calendarX", "big")}<h2>This event has expired</h2>
       <p><strong>${esc(ev.title)}</strong> covered ${fmt(ev.start, LONG)} to ${fmt(ev.end, LONG)}.</p>
       <p class="muted">Events and everyone's picks are removed ${EXPIRE_DAYS} days after the last date, so this one can't be viewed or edited anymore.</p>
-      <a class="btn primary" href="./">Plan a new hangout</a></section>`;
+      <a class="btn primary" href="./">${icon("plus")}Plan a new hangout</a></section>`;
     return;
   }
   const dates = [];
@@ -303,15 +307,15 @@ async function renderEvent(id) {
         This link and all picks expire on ${expires.toLocaleDateString(undefined, LONG)}.</p>
       <div class="share">
         <input id="link" readonly value="${esc(link)}" aria-label="Invite link">
-        <button class="btn primary" id="copy">Copy invite link</button>
-        ${navigator.share ? `<button class="btn" id="shareBtn">Share…</button>` : ""}
+        <button class="btn primary" id="copy">${icon("copy")}<span>Copy invite link</span></button>
+        ${navigator.share ? `<button class="btn" id="shareBtn">${icon("share")}<span>Share</span></button>` : ""}
       </div>
     </section>
     <section class="card" id="me"></section>
     <section class="card">
       <div class="cal-head">
-        <h3>Availability</h3>
-        <span class="muted small">★ best · ✓ you</span>
+        <h3>${icon("users")}Availability</h3>
+        <span class="muted small legend"><span>${icon("star", "fill star")}best</span><span>${icon("check")}you</span></span>
       </div>
       <div id="people" class="chips"></div>
       <p class="muted small" id="hint"></p>
@@ -319,12 +323,15 @@ async function renderEvent(id) {
       <div id="cal"></div>
       <div id="detail" class="detail-wrap"></div>
     </section>
-    <section class="card"><h3>Best days</h3><div id="best"></div></section>`;
+    <section class="card"><h3>${icon("star", "fill star")}Best days</h3><div id="best"></div></section>`;
 
   $("#copy").onclick = async () => {
     try { await navigator.clipboard.writeText(link); } catch { $("#link").select(); document.execCommand("copy"); }
-    $("#copy").textContent = "Copied!";
-    setTimeout(() => ($("#copy").textContent = "Copy invite link"), 1500);
+    const btn = $("#copy");
+    btn.innerHTML = `${icon("check")}<span>Copied!</span>`;
+    btn.classList.add("done");
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { btn.innerHTML = `${icon("copy")}<span>Copy invite link</span>`; btn.classList.remove("done"); }, 1800);
   };
   $("#shareBtn")?.addEventListener("click", () =>
     navigator.share({ title: ev.title, text: `When are you free for "${ev.title}"? Pick your days:`, url: link }).catch(() => {}));
@@ -412,10 +419,10 @@ async function renderEvent(id) {
         </div>
         <div class="tools">
           <div class="seg" role="group" aria-label="Picking mode">
-            <button class="${state.mode === "day" ? "on" : ""}" data-mode="day" aria-pressed="${state.mode === "day"}">One day</button>
-            <button class="${state.mode === "range" ? "on" : ""}" data-mode="range" aria-pressed="${state.mode === "range"}">Range</button>
+            <button class="${state.mode === "day" ? "on" : ""}" data-mode="day" aria-pressed="${state.mode === "day"}">${icon("calendarCheck")}One day</button>
+            <button class="${state.mode === "range" ? "on" : ""}" data-mode="range" aria-pressed="${state.mode === "range"}">${icon("calendarRange")}Range</button>
           </div>
-          <button class="btn small ghost" id="clearMine" ${state.mine.size ? "" : "disabled"}>Clear my days</button>
+          <button class="btn small ghost" id="clearMine" ${state.mine.size ? "" : "disabled"}>${icon("eraser")}Clear<span class="hide-sm">&nbsp;my days</span></button>
         </div>
         <p class="muted small" style="margin:0">Changes save automatically.
           <button class="linkbtn" id="notMe">Not ${esc(state.meName)}?</button></p>`;
@@ -455,9 +462,9 @@ async function renderEvent(id) {
     }).join("");
     el.innerHTML = `
       <div class="pnav">
-        <button class="navbtn" data-step="-1" ${state.viewIdx === 0 ? "disabled" : ""} aria-label="Previous month">‹</button>
+        <button class="navbtn" data-step="-1" ${state.viewIdx === 0 ? "disabled" : ""} aria-label="Previous month">${icon("chevronLeft")}</button>
         <strong>${monthLabel(m)} <span class="muted small">${state.viewIdx + 1}/${months.length}</span></strong>
-        <button class="navbtn" data-step="1" ${state.viewIdx === months.length - 1 ? "disabled" : ""} aria-label="Next month">›</button>
+        <button class="navbtn" data-step="1" ${state.viewIdx === months.length - 1 ? "disabled" : ""} aria-label="Next month">${icon("chevronRight")}</button>
       </div>
       <div class="mchips" role="tablist" aria-label="Jump to month">${chips}</div>`;
     // Keep the current month's chip in view without scrolling the page.
@@ -520,9 +527,9 @@ async function renderEvent(id) {
     const freeIds = new Set(free.map((p) => p.pid));
     const notYet = allPeople().filter((p) => !freeIds.has(p.pid));
     el.innerHTML = `<div class="detail" role="status">
-      <button class="close" id="closeDetail" aria-label="Close">×</button>
+      <button class="close" id="closeDetail" aria-label="Close">${icon("x")}</button>
       <strong>${fmt(state.selected, LONG)}${isPast(state.selected) ? ' <span class="muted small">(past)</span>' : ""}</strong>
-      <div class="drow"><span>✅ Free (${free.length})</span><span class="minis">${nameChips(free)}</span></div>
+      <div class="drow"><span class="free">${icon("check")}Free (${free.length})</span><span class="minis">${nameChips(free)}</span></div>
       <div class="drow muted"><span>Not marked (${notYet.length})</span><span class="minis">${nameChips(notYet)}</span></div></div>`;
     $("#closeDetail").onclick = () => { state.selected = null; renderResults(); };
   };

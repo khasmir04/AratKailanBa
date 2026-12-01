@@ -58,6 +58,7 @@ npx serve .
 | `index.html` | Page shell |
 | `app.js` | Create event, event page, live availability |
 | `style.css` | Styles |
+| `icons.js` | Inline SVG icons from [Lucide](https://lucide.dev) (ISC License) |
 | `config.js` | Your Firebase web config |
 | `firestore.rules` | Firestore security rules (`firebase deploy --only firestore:rules`) |
 | `scripts/cleanup.mjs` | Deletes expired events and picks (run daily by GitHub Actions) |
